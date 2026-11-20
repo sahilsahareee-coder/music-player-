@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { usePlayer } from "@/context/PlayerContext";
 import { useLibrary } from "@/context/LibraryContext";
+import { useDownload } from "@/context/DownloadContext";
 import { getImage, formatTime } from "@/lib/api";
 import Icon from "@/lib/icons";
 import LyricsModal from "./LyricsModal";
@@ -14,6 +15,7 @@ import AddToPlaylistModal from "./AddToPlaylistModal";
 export const PlayerBar: React.FC = () => {
   const player = usePlayer();
   const library = useLibrary();
+  const { startDownload, isDownloading, getDownload } = useDownload();
 
   const [expanded, setExpanded] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
@@ -47,7 +49,6 @@ export const PlayerBar: React.FC = () => {
       timerEndRef.current = null;
       setTimerRemaining(null);
     } else if (minutes === -1) {
-      // End of current track: calculate remaining time of song
       const remSec = (player.duration || 0) - (player.progress || 0);
       const remMs = Math.max(1000, remSec * 1000);
       timerEndRef.current = Date.now() + remMs;
@@ -63,6 +64,8 @@ export const PlayerBar: React.FC = () => {
   if (!song) return null;
 
   const isFav = library.isFav(song.id);
+  const downloading = isDownloading(song.id);
+  const downloadItem = getDownload(song.id);
   const progressPercent = player.duration ? (player.progress / player.duration) * 100 : 0;
 
   return (
@@ -200,8 +203,23 @@ export const PlayerBar: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Actions, Equalizer, Queue, Volume */}
-          <div className="hidden md:flex items-center justify-end gap-3 w-72">
+          {/* Right: Download, Lyrics, Timer, Equalizer, Queue, Volume */}
+          <div className="hidden md:flex items-center justify-end gap-2.5 w-80">
+            <button
+              onClick={() => startDownload(song)}
+              disabled={downloading}
+              className={`relative transition p-1.5 rounded-lg hover:bg-white/[.06] ${
+                downloading
+                  ? "text-accent2 animate-pulse"
+                  : downloadItem?.status === "completed"
+                  ? "text-emerald-400"
+                  : "text-white/50 hover:text-white"
+              }`}
+              title={downloading ? "Downloading…" : "Download track"}
+            >
+              <Icon name="download" size={17} />
+            </button>
+
             <button
               onClick={() => setLyricsOpen(true)}
               className="text-white/50 hover:text-white transition p-1.5 rounded-lg hover:bg-white/[.06]"
@@ -245,14 +263,14 @@ export const PlayerBar: React.FC = () => {
             </button>
 
             {/* Volume slider */}
-            <div className="flex items-center gap-2 group ml-2">
+            <div className="flex items-center gap-2 group ml-1">
               <button
                 onClick={() => player.setVolume(player.volume === 0 ? 1 : 0)}
                 className="text-white/50 group-hover:text-white transition"
               >
                 <Icon name="vol" size={17} />
               </button>
-              <div className="relative w-20 flex items-center">
+              <div className="relative w-16 flex items-center">
                 <div className="h-1 w-full bg-white/10 rounded-full overflow-hidden">
                   <div
                     className="h-full accent-bg rounded-full"
@@ -392,6 +410,14 @@ export const PlayerBar: React.FC = () => {
 
           {/* Extra utilities row */}
           <div className="flex justify-around pt-3 border-t border-white/10 text-white/60">
+            <button
+              onClick={() => startDownload(song)}
+              disabled={downloading}
+              className="flex flex-col items-center gap-1 text-xs"
+            >
+              <Icon name="download" size={18} className={downloading ? "text-accent2 animate-pulse" : ""} />
+              <span>{downloading ? "Downloading" : "Download"}</span>
+            </button>
             <button onClick={() => setLyricsOpen(true)} className="flex flex-col items-center gap-1 text-xs">
               <Icon name="lyrics" size={18} />
               <span>Lyrics</span>

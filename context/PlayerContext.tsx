@@ -25,6 +25,7 @@ export const EQ_PRESETS: Record<string, number[]> = {
 
 let globalAudio: HTMLAudioElement | null = null;
 const globalState = { queue: [] as Song[], index: -1 };
+const SESSION_STATE_KEY = "chill:playback_state";
 
 export type RepeatMode = "off" | "all" | "one";
 
@@ -94,10 +95,47 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const current = index >= 0 && index < queue.length ? queue[index] : null;
   const quality = lib?.settings?.quality || "320kbps";
 
+  // Restore saved playback state on initial mount
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const saved = sessionStorage.getItem(SESSION_STATE_KEY);
+      if (saved) {
+        const { savedQueue, savedIndex, savedProgress } = JSON.parse(saved);
+        if (Array.isArray(savedQueue) && savedQueue.length > 0) {
+          setQueue(savedQueue);
+          globalState.queue = savedQueue;
+          const idx = typeof savedIndex === "number" ? savedIndex : 0;
+          setIndex(idx);
+          globalState.index = idx;
+          if (typeof savedProgress === "number" && savedProgress > 0) {
+            setProgress(savedProgress);
+            pendingSeekRef.current = savedProgress;
+          }
+          autoPlayNextRef.current = false;
+        }
+      }
+    } catch {}
+  }, []);
+
+  // Save playback state periodically to maintain position across navigation
   useEffect(() => {
     globalState.queue = queue;
     globalState.index = index;
-  }, [queue, index]);
+
+    if (queue.length > 0 && typeof window !== "undefined") {
+      try {
+        sessionStorage.setItem(
+          SESSION_STATE_KEY,
+          JSON.stringify({
+            savedQueue: queue,
+            savedIndex: index,
+            savedProgress: progress,
+          })
+        );
+      } catch {}
+    }
+  }, [queue, index, progress]);
 
   // Web Audio Equalizer nodes
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -125,7 +163,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       filtersRef.current = filters;
 
-      // Connect: source -> f0 -> f1 -> f2 -> f3 -> f4 -> destination
       let lastNode: AudioNode = source;
       filters.forEach((filter) => {
         lastNode.connect(filter);
@@ -133,7 +170,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       lastNode.connect(ctx.destination);
 
-      // Apply initial gains from settings
       const gains = lib?.settings?.eq?.gains || [0, 0, 0, 0, 0];
       filters.forEach((f, i) => {
         if (gains[i] !== undefined) f.gain.value = gains[i];
@@ -237,12 +273,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setPlaying(false);
       notifyBroadcast();
     };
+    const onError = (e: any) => {
+      console.warn("Audio element playback error:", e);
+      setPlaying(false);
+    };
 
     audio.addEventListener("timeupdate", onTimeUpdate);
     audio.addEventListener("loadedmetadata", onLoadedMetadata);
     audio.addEventListener("ended", onEnded);
     audio.addEventListener("play", onPlay);
     audio.addEventListener("pause", onPause);
+    audio.addEventListener("error", onError);
 
     return () => {
       audio.removeEventListener("timeupdate", onTimeUpdate);
@@ -250,6 +291,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       audio.removeEventListener("ended", onEnded);
       audio.removeEventListener("play", onPlay);
       audio.removeEventListener("pause", onPause);
+      audio.removeEventListener("error", onError);
     };
   }, [notifyBroadcast]);
 
@@ -311,7 +353,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (audioCtxRef.current?.state === "suspended") {
       audioCtxRef.current.resume().catch(() => {});
     }
-    audioRef.current?.play().catch(() => {});
+    audioRef.current?.play().catch((err) => {
+      console.warn("Play interrupted or blocked:", err?.message);
+    });
   }, [initAudioNodes]);
 
   const pause = useCallback(() => {

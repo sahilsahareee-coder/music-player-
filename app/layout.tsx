@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { SITE_CONFIG } from "@/lib/config";
 import { LibraryProvider } from "@/context/LibraryContext";
+import { ToastProvider } from "@/context/ToastContext";
+import { DownloadProvider } from "@/context/DownloadContext";
 import { PlayerProvider } from "@/context/PlayerContext";
 import { RoomProvider } from "@/context/RoomContext";
 import { DialogProvider } from "@/context/DialogContext";
@@ -45,25 +47,29 @@ export default function RootLayout({
       </head>
       <body className="bg-ink text-[#f3f3f7] antialiased h-screen w-screen overflow-hidden flex flex-col">
         <LibraryProvider>
-          <PlayerProvider>
-            <RoomProvider>
-              <DialogProvider>
-                <div className="flex-1 flex overflow-hidden">
-                  <Sidebar />
-                  <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-                    <Header />
-                    <main className="flex-1 overflow-y-auto px-4 sm:px-8 pb-32 md:pb-28">
-                      {children}
-                    </main>
-                  </div>
-                </div>
+          <ToastProvider>
+            <DownloadProvider>
+              <PlayerProvider>
+                <RoomProvider>
+                  <DialogProvider>
+                    <div className="flex-1 flex overflow-hidden">
+                      <Sidebar />
+                      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+                        <Header />
+                        <main className="flex-1 overflow-y-auto px-4 sm:px-8 pb-32 md:pb-28">
+                          {children}
+                        </main>
+                      </div>
+                    </div>
 
-                <PlayerBar />
-                <MobileNav />
-                <OnboardingModal />
-              </DialogProvider>
-            </RoomProvider>
-          </PlayerProvider>
+                    <PlayerBar />
+                    <MobileNav />
+                    <OnboardingModal />
+                  </DialogProvider>
+                </RoomProvider>
+              </PlayerProvider>
+            </DownloadProvider>
+          </ToastProvider>
         </LibraryProvider>
       </body>
     </html>

@@ -1,20 +1,23 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useRoom } from "@/context/RoomContext";
 import { useLibrary } from "@/context/LibraryContext";
+import { useDownload } from "@/context/DownloadContext";
 import Icon from "@/lib/icons";
 import ListenTogetherModal from "./ListenTogetherModal";
+import DownloadManagerModal from "./DownloadManagerModal";
 
 export const Header: React.FC = () => {
   const router = useRouter();
-  const pathname = usePathname();
   const room = useRoom();
   const { profile, avatar } = useLibrary();
+  const { activeCount, downloads } = useDownload();
 
   const [query, setQuery] = useState("");
   const [listenModalOpen, setListenModalOpen] = useState(false);
+  const [downloadModalOpen, setDownloadModalOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Keyboard shortcut '/' to focus search
@@ -74,8 +77,29 @@ export const Header: React.FC = () => {
           />
         </form>
 
-        {/* Right tools: Listen Together & Profile */}
-        <div className="flex items-center gap-3">
+        {/* Right tools: Downloads, Listen Together & Profile */}
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          {/* Downloads Button */}
+          <button
+            onClick={() => setDownloadModalOpen(true)}
+            title="Downloads"
+            className={`relative w-9 h-9 rounded-full grid place-items-center transition ${
+              activeCount > 0
+                ? "bg-accent text-white shadow-lg shadow-accent/40"
+                : "bg-white/[.06] text-white/60 hover:text-white hover:bg-white/[.12]"
+            }`}
+          >
+            <Icon name="download" size={17} />
+            {activeCount > 0 ? (
+              <span className="absolute -top-1 -right-1 text-[9px] font-black bg-emerald-500 text-white rounded-full w-4 h-4 grid place-items-center animate-pulse">
+                {activeCount}
+              </span>
+            ) : downloads.length > 0 ? (
+              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-accent2" />
+            ) : null}
+          </button>
+
+          {/* Listen Together Button */}
           <button
             onClick={() => setListenModalOpen(true)}
             title="Listen Together"
@@ -91,6 +115,7 @@ export const Header: React.FC = () => {
             )}
           </button>
 
+          {/* Profile Button */}
           <button
             onClick={() => router.push("/settings")}
             title="Profile & settings"
@@ -107,6 +132,11 @@ export const Header: React.FC = () => {
       <ListenTogetherModal
         isOpen={listenModalOpen}
         onClose={() => setListenModalOpen(false)}
+      />
+
+      <DownloadManagerModal
+        isOpen={downloadModalOpen}
+        onClose={() => setDownloadModalOpen(false)}
       />
     </>
   );

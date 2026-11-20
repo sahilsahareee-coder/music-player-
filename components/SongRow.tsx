@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { Song, getImage, getAudioUrl, formatTime } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
 import { useLibrary } from "@/context/LibraryContext";
-import { useDialog } from "@/context/DialogContext";
+import { useDownload } from "@/context/DownloadContext";
 import Icon from "@/lib/icons";
 import AddToPlaylistModal from "./AddToPlaylistModal";
 
@@ -18,7 +18,7 @@ interface SongRowProps {
 export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }) => {
   const player = usePlayer();
   const library = useLibrary();
-  const dialog = useDialog();
+  const { startDownload, isDownloading, getDownload } = useDownload();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
@@ -27,6 +27,8 @@ export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }
   const isCurrent = player.current?.id === song.id;
   const isPlayable = !!getAudioUrl(song);
   const isFavorite = library.isFav(song.id);
+  const downloading = isDownloading(song.id);
+  const downloadItem = getDownload(song.id);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -51,6 +53,12 @@ export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }
   const handleFavoriteClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     library.toggleFav(song);
+  };
+
+  const handleDownloadClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setMenuOpen(false);
+    startDownload(song);
   };
 
   return (
@@ -80,12 +88,22 @@ export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }
         </div>
 
         {/* Thumbnail */}
-        <img
-          src={getImage(song, "150x150")}
-          alt=""
-          loading="lazy"
-          className="w-11 h-11 rounded-md object-cover bg-white/5 shrink-0"
-        />
+        <div className="relative w-11 h-11 shrink-0">
+          <img
+            src={getImage(song, "150x150")}
+            alt=""
+            loading="lazy"
+            className="w-full h-full rounded-md object-cover bg-white/5"
+          />
+          {downloading && (
+            <span
+              className="absolute inset-0 bg-black/60 rounded-md grid place-items-center text-accent2 animate-spin"
+              title="Downloading"
+            >
+              <span className="w-5 h-5 rounded-full border-2 border-accent2 border-t-transparent" />
+            </span>
+          )}
+        </div>
 
         {/* Title & Artist */}
         <div className="min-w-0 pr-1">
@@ -96,8 +114,15 @@ export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }
           >
             {song.name}
           </div>
-          <div className="text-xs text-white/50 truncate">
-            {song.primaryArtists || song.album?.name || "Single"}
+          <div className="text-xs text-white/50 truncate flex items-center gap-1.5">
+            <span className="truncate">
+              {song.primaryArtists || song.album?.name || "Single"}
+            </span>
+            {downloadItem?.status === "completed" && (
+              <span className="shrink-0 text-[10px] text-emerald-400 font-bold bg-emerald-500/15 px-1 rounded">
+                Downloaded
+              </span>
+            )}
           </div>
         </div>
 
@@ -120,9 +145,13 @@ export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }
           <Icon name="heart" size={16} fill={isFavorite ? "currentColor" : "none"} />
         </button>
 
-        {/* Duration */}
+        {/* Duration / Download progress */}
         <div className="hidden sm:block text-sm text-white/40 tabular-nums">
-          {formatTime(song.duration)}
+          {downloading && downloadItem ? (
+            <span className="text-accent2 text-xs font-bold">{downloadItem.progress}%</span>
+          ) : (
+            formatTime(song.duration)
+          )}
         </div>
 
         {/* More Options / Context Menu */}
@@ -167,6 +196,14 @@ export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }
               >
                 <Icon name="heart" size={14} fill={isFavorite ? "currentColor" : "none"} />
                 {isFavorite ? "Favorited" : "Favorite"}
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadClick}
+                disabled={downloading}
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-white/80 hover:text-white hover:bg-white/[.08] transition disabled:opacity-50"
+              >
+                <Icon name="download" size={14} /> {downloading ? "Downloading…" : "Download"}
               </button>
               {onRemove && (
                 <button
