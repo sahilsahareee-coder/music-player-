@@ -1,0 +1,434 @@
+"use client";
+
+import React, { useState, useEffect, useRef } from "react";
+import { usePlayer } from "@/context/PlayerContext";
+import { useLibrary } from "@/context/LibraryContext";
+import { getImage, formatTime } from "@/lib/api";
+import Icon from "@/lib/icons";
+import LyricsModal from "./LyricsModal";
+import EqualizerModal from "./EqualizerModal";
+import SleepTimerModal from "./SleepTimerModal";
+import QueueDrawer from "./QueueDrawer";
+import AddToPlaylistModal from "./AddToPlaylistModal";
+
+export const PlayerBar: React.FC = () => {
+  const player = usePlayer();
+  const library = useLibrary();
+
+  const [expanded, setExpanded] = useState(false);
+  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [eqOpen, setEqOpen] = useState(false);
+  const [timerOpen, setTimerOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
+
+  // Sleep Timer logic
+  const [timerRemaining, setTimerRemaining] = useState<number | null>(null);
+  const timerEndRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!timerEndRef.current) return;
+    const interval = setInterval(() => {
+      if (!timerEndRef.current) return;
+      const rem = timerEndRef.current - Date.now();
+      if (rem <= 0) {
+        player.pause();
+        timerEndRef.current = null;
+        setTimerRemaining(null);
+      } else {
+        setTimerRemaining(rem);
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [player]);
+
+  const handleSetTimer = (minutes: number | null) => {
+    if (minutes === null) {
+      timerEndRef.current = null;
+      setTimerRemaining(null);
+    } else if (minutes === -1) {
+      // End of current track: calculate remaining time of song
+      const remSec = (player.duration || 0) - (player.progress || 0);
+      const remMs = Math.max(1000, remSec * 1000);
+      timerEndRef.current = Date.now() + remMs;
+      setTimerRemaining(remMs);
+    } else {
+      const ms = minutes * 60 * 1000;
+      timerEndRef.current = Date.now() + ms;
+      setTimerRemaining(ms);
+    }
+  };
+
+  const song = player.current;
+  if (!song) return null;
+
+  const isFav = library.isFav(song.id);
+  const progressPercent = player.duration ? (player.progress / player.duration) * 100 : 0;
+
+  return (
+    <>
+      {/* Desktop / Mobile Bottom Player Bar */}
+      <footer className="fixed md:static bottom-14 md:bottom-0 inset-x-0 z-20 bg-[#0c0c12]/95 backdrop-blur-xl border-t border-white/[.08] px-3 sm:px-6 py-2.5 sm:py-3 text-white">
+        <div className="max-w-[1700px] mx-auto flex items-center justify-between gap-3 sm:gap-6">
+          {/* Left: Song Details */}
+          <div
+            onClick={() => setExpanded(true)}
+            className="flex items-center gap-3 min-w-0 flex-1 md:flex-initial md:w-72 cursor-pointer md:cursor-default"
+          >
+            <div className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 shadow-md bg-white/5">
+              <img
+                src={getImage(song, "150x150")}
+                alt=""
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-sm truncate hover:text-accent2 transition">
+                {song.name}
+              </div>
+              <div className="text-xs text-white/50 truncate">
+                {song.primaryArtists || song.album?.name || "Single"}
+              </div>
+            </div>
+
+            <div className="hidden sm:flex items-center gap-1.5 ml-1">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  library.toggleFav(song);
+                }}
+                className={`w-8 h-8 grid place-items-center rounded-full transition ${
+                  isFav ? "text-accent2" : "text-white/45 hover:text-white"
+                }`}
+                title="Favorite"
+              >
+                <Icon name="heart" size={17} fill={isFav ? "currentColor" : "none"} />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPlaylistModalOpen(true);
+                }}
+                className="w-8 h-8 grid place-items-center rounded-full text-white/45 hover:text-white transition"
+                title="Add to playlist"
+              >
+                <Icon name="plus" size={16} />
+              </button>
+            </div>
+          </div>
+
+          {/* Center: Playback Controls & Progress Bar */}
+          <div className="flex flex-col items-center flex-1 max-w-xl">
+            <div className="flex items-center gap-3 sm:gap-5 mb-1">
+              <button
+                onClick={player.toggleShuffle}
+                className={`hidden sm:grid place-items-center w-7 h-7 rounded-full transition ${
+                  player.shuffle ? "text-accent2" : "text-white/45 hover:text-white"
+                }`}
+                title="Shuffle"
+              >
+                <Icon name="shuffle" size={15} />
+              </button>
+
+              <button
+                onClick={player.prev}
+                className="text-white/70 hover:text-white transition active:scale-95 p-1"
+                title="Previous"
+              >
+                <Icon name="prev" size={19} fill="currentColor" />
+              </button>
+
+              <button
+                onClick={player.togglePlay}
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full accent-bg text-white grid place-items-center hover:scale-105 active:scale-95 transition shadow-lg shadow-accent/30"
+                title={player.playing ? "Pause" : "Play"}
+              >
+                <Icon
+                  name={player.playing ? "pause" : "play"}
+                  size={18}
+                  fill="currentColor"
+                />
+              </button>
+
+              <button
+                onClick={player.next}
+                className="text-white/70 hover:text-white transition active:scale-95 p-1"
+                title="Next"
+              >
+                <Icon name="nextt" size={19} fill="currentColor" />
+              </button>
+
+              <button
+                onClick={player.toggleRepeat}
+                className={`relative hidden sm:grid place-items-center w-7 h-7 rounded-full transition ${
+                  player.repeat !== "off" ? "text-accent2" : "text-white/45 hover:text-white"
+                }`}
+                title={`Repeat: ${player.repeat}`}
+              >
+                <Icon name="repeat" size={15} />
+                {player.repeat === "one" && (
+                  <span className="absolute -top-1 -right-1 text-[9px] font-black leading-none bg-accent text-white rounded-full px-1 py-0.5">
+                    1
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Seek Bar */}
+            <div className="hidden sm:flex items-center gap-2.5 w-full text-xs text-white/45 font-medium tabular-nums">
+              <span className="w-9 text-right">{formatTime(player.progress)}</span>
+              <div className="relative flex-1 group py-1 flex items-center">
+                <div className="h-1 w-full bg-white/10 rounded-full overflow-hidden">
+                  <div
+                    className="h-full accent-bg rounded-full"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max={player.duration || 100}
+                  step="0.5"
+                  value={player.progress}
+                  onChange={(e) => player.seek(Number(e.target.value))}
+                  className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                />
+              </div>
+              <span className="w-9 text-left">{formatTime(player.duration)}</span>
+            </div>
+          </div>
+
+          {/* Right: Actions, Equalizer, Queue, Volume */}
+          <div className="hidden md:flex items-center justify-end gap-3 w-72">
+            <button
+              onClick={() => setLyricsOpen(true)}
+              className="text-white/50 hover:text-white transition p-1.5 rounded-lg hover:bg-white/[.06]"
+              title="Lyrics"
+            >
+              <Icon name="lyrics" size={17} />
+            </button>
+
+            <button
+              onClick={() => setTimerOpen(true)}
+              className={`relative transition p-1.5 rounded-lg hover:bg-white/[.06] ${
+                timerRemaining !== null ? "text-accent2" : "text-white/50 hover:text-white"
+              }`}
+              title="Sleep timer"
+            >
+              <Icon name="timer" size={17} />
+              {timerRemaining !== null && (
+                <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full accent-bg animate-ping" />
+              )}
+            </button>
+
+            <button
+              onClick={() => setEqOpen(true)}
+              className="text-white/50 hover:text-white transition p-1.5 rounded-lg hover:bg-white/[.06]"
+              title="Equalizer"
+            >
+              <Icon name="trendup" size={17} />
+            </button>
+
+            <button
+              onClick={() => setQueueOpen(true)}
+              className="relative text-white/50 hover:text-white transition p-1.5 rounded-lg hover:bg-white/[.06]"
+              title="Queue"
+            >
+              <Icon name="playlist" size={17} />
+              {player.queue.length > 0 && (
+                <span className="absolute -top-1 -right-1 text-[9px] font-bold bg-white/15 px-1 rounded-full">
+                  {player.queue.length}
+                </span>
+              )}
+            </button>
+
+            {/* Volume slider */}
+            <div className="flex items-center gap-2 group ml-2">
+              <button
+                onClick={() => player.setVolume(player.volume === 0 ? 1 : 0)}
+                className="text-white/50 group-hover:text-white transition"
+              >
+                <Icon name="vol" size={17} />
+              </button>
+              <div className="relative w-20 flex items-center">
+                <div className="h-1 w-full bg-white/10 rounded-full overflow-hidden">
+                  <div
+                    className="h-full accent-bg rounded-full"
+                    style={{ width: `${player.volume * 100}%` }}
+                  />
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  value={player.volume}
+                  onChange={(e) => player.setVolume(Number(e.target.value))}
+                  className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </footer>
+
+      {/* Expanded Mobile Player Modal */}
+      {expanded && (
+        <div className="fixed inset-0 z-[110] bg-gradient-to-b from-[#1b152b] via-[#0d0c14] to-[#08080c] flex flex-col p-6 text-white md:hidden animate-slide-up">
+          <div className="flex items-center justify-between mb-4">
+            <button
+              onClick={() => setExpanded(false)}
+              className="w-9 h-9 rounded-full bg-white/10 grid place-items-center"
+            >
+              <Icon name="chevdown" size={20} />
+            </button>
+            <span className="text-xs font-semibold tracking-wider uppercase text-white/50">
+              Now Playing
+            </span>
+            <button
+              onClick={() => {
+                setExpanded(false);
+                setQueueOpen(true);
+              }}
+              className="w-9 h-9 rounded-full bg-white/10 grid place-items-center"
+            >
+              <Icon name="playlist" size={17} />
+            </button>
+          </div>
+
+          {/* Large Artwork */}
+          <div className="flex-1 grid place-items-center my-4">
+            <div className="relative w-full max-w-[320px] aspect-square rounded-3xl overflow-hidden shadow-2xl shadow-black/80">
+              <img
+                src={getImage(song, "500x500")}
+                alt=""
+                className="w-full h-full object-cover"
+              />
+            </div>
+          </div>
+
+          {/* Title and Favorite */}
+          <div className="flex items-center justify-between mb-6">
+            <div className="min-w-0 pr-3">
+              <h2 className="font-display font-extrabold text-2xl truncate text-white">
+                {song.name}
+              </h2>
+              <p className="text-white/60 text-sm truncate mt-1">
+                {song.primaryArtists || song.album?.name}
+              </p>
+            </div>
+            <button
+              onClick={() => library.toggleFav(song)}
+              className={`w-10 h-10 rounded-full grid place-items-center ${
+                isFav ? "text-accent2 bg-accent/20" : "text-white/60 bg-white/10"
+              }`}
+            >
+              <Icon name="heart" size={20} fill={isFav ? "currentColor" : "none"} />
+            </button>
+          </div>
+
+          {/* Scrub bar */}
+          <div className="space-y-1 mb-6">
+            <div className="relative group py-2 flex items-center">
+              <div className="h-1.5 w-full bg-white/15 rounded-full overflow-hidden">
+                <div
+                  className="h-full accent-bg rounded-full"
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
+              <input
+                type="range"
+                min="0"
+                max={player.duration || 100}
+                step="0.5"
+                value={player.progress}
+                onChange={(e) => player.seek(Number(e.target.value))}
+                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+              />
+            </div>
+            <div className="flex justify-between text-xs text-white/50 font-medium tabular-nums">
+              <span>{formatTime(player.progress)}</span>
+              <span>{formatTime(player.duration)}</span>
+            </div>
+          </div>
+
+          {/* Playback controls */}
+          <div className="flex items-center justify-between px-4 mb-6">
+            <button
+              onClick={player.toggleShuffle}
+              className={`p-2 transition ${player.shuffle ? "text-accent2" : "text-white/45"}`}
+            >
+              <Icon name="shuffle" size={18} />
+            </button>
+
+            <button onClick={player.prev} className="p-2 text-white">
+              <Icon name="prev" size={26} fill="currentColor" />
+            </button>
+
+            <button
+              onClick={player.togglePlay}
+              className="w-16 h-16 rounded-full accent-bg text-white grid place-items-center shadow-xl shadow-accent/40 active:scale-95 transition"
+            >
+              <Icon
+                name={player.playing ? "pause" : "play"}
+                size={26}
+                fill="currentColor"
+              />
+            </button>
+
+            <button onClick={player.next} className="p-2 text-white">
+              <Icon name="nextt" size={26} fill="currentColor" />
+            </button>
+
+            <button
+              onClick={player.toggleRepeat}
+              className={`p-2 transition ${player.repeat !== "off" ? "text-accent2" : "text-white/45"}`}
+            >
+              <Icon name="repeat" size={18} />
+            </button>
+          </div>
+
+          {/* Extra utilities row */}
+          <div className="flex justify-around pt-3 border-t border-white/10 text-white/60">
+            <button onClick={() => setLyricsOpen(true)} className="flex flex-col items-center gap-1 text-xs">
+              <Icon name="lyrics" size={18} />
+              <span>Lyrics</span>
+            </button>
+            <button onClick={() => setTimerOpen(true)} className="flex flex-col items-center gap-1 text-xs">
+              <Icon name="timer" size={18} />
+              <span>Timer</span>
+            </button>
+            <button onClick={() => setEqOpen(true)} className="flex flex-col items-center gap-1 text-xs">
+              <Icon name="trendup" size={18} />
+              <span>Equalizer</span>
+            </button>
+            <button onClick={() => setPlaylistModalOpen(true)} className="flex flex-col items-center gap-1 text-xs">
+              <Icon name="plus" size={18} />
+              <span>Playlist</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Auxiliary Modals */}
+      <LyricsModal song={song} isOpen={lyricsOpen} onClose={() => setLyricsOpen(false)} />
+      <EqualizerModal isOpen={eqOpen} onClose={() => setEqOpen(false)} />
+      <SleepTimerModal
+        isOpen={timerOpen}
+        onClose={() => setTimerOpen(false)}
+        activeRemaining={timerRemaining}
+        onSetTimer={handleSetTimer}
+      />
+      <QueueDrawer isOpen={queueOpen} onClose={() => setQueueOpen(false)} />
+      <AddToPlaylistModal
+        song={song}
+        isOpen={playlistModalOpen}
+        onClose={() => setPlaylistModalOpen(false)}
+      />
+    </>
+  );
+};
+
+export default PlayerBar;

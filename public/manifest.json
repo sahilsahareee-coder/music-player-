@@ -1,0 +1,16 @@
+{
+  "name": "Chill Music",
+  "short_name": "Chill Music",
+  "description": "Stream millions of songs free.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08080c",
+  "theme_color": "#8b5cf6",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
