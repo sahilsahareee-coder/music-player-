@@ -8,7 +8,7 @@ import React, {
   useEffect,
   useCallback,
 } from "react";
-import { Song, getAudioUrl, getImage } from "@/lib/api";
+import { Song, getAudioUrl, getImage, api } from "@/lib/api";
 import { useLibrary } from "./LibraryContext";
 import { getDownloadedAudioBlob } from "@/lib/offlineStorage";
 
@@ -238,6 +238,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // 2. Fallback to online streaming URL
       if (!resolvedSrc && isMounted) {
         resolvedSrc = getAudioUrl(current, quality);
+
+        // If song had empty or missing downloadUrl (e.g. from fast search index), fetch full details
+        if (!resolvedSrc && current.id) {
+          try {
+            const fullSong = await api.song(current.id);
+            if (fullSong && isMounted) {
+              resolvedSrc = getAudioUrl(fullSong, quality);
+              // Update current song in queue with full downloadUrl and details
+              setQueue((prev) =>
+                prev.map((s, idx) => (idx === index ? { ...s, ...fullSong } : s))
+              );
+            }
+          } catch (e) {
+            console.warn("Could not fetch full song details:", e);
+          }
+        }
       }
 
       if (!resolvedSrc || !isMounted) return;

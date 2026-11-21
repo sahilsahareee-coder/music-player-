@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { api, getImage, Song, Album, Artist } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
+import { useDownload } from "@/context/DownloadContext";
 import Icon from "@/lib/icons";
 
 interface SearchBarProps {
@@ -31,6 +32,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 }) => {
   const router = useRouter();
   const player = usePlayer();
+  const { offlineSongs } = useDownload();
 
   const [query, setQuery] = useState(initialQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
@@ -43,18 +45,18 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Sync initial query
+  // Sync initial query if it changes from props
   useEffect(() => {
     if (initialQuery !== undefined) {
       setQuery(initialQuery);
     }
   }, [initialQuery]);
 
-  // Debounce query changes (300ms)
+  // Debounce query changes (250ms for snappy response)
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedQuery(query.trim());
-    }, 300);
+    }, 250);
     return () => clearTimeout(handler);
   }, [query]);
 
@@ -69,14 +71,43 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     let active = true;
     setLoading(true);
 
-    api
-      .search(debouncedQuery)
-      .then((data: any) => {
+    // Fetch songs with full downloadUrls and general artist/album metadata simultaneously
+    Promise.allSettled([
+      api.searchSongs(debouncedQuery, 1, 6),
+      api.search(debouncedQuery),
+    ])
+      .then(([songsSettled, searchSettled]: any) => {
         if (!active) return;
+
+        const songResults =
+          songsSettled.status === "fulfilled" && songsSettled.value?.results
+            ? songsSettled.value.results
+            : [];
+
+        const searchData =
+          searchSettled.status === "fulfilled" ? searchSettled.value : null;
+
+        const fallbackSongs = (searchData?.songs || []).slice(0, 5);
+        const combinedSongs = songResults.length > 0 ? songResults.slice(0, 6) : fallbackSongs;
+
+        // Also check if any offline saved song matches
+        const offlineMatches = offlineSongs
+          .map((r) => r.song)
+          .filter((s) =>
+            s.name.toLowerCase().includes(debouncedQuery.toLowerCase()) ||
+            (s.primaryArtists && s.primaryArtists.toLowerCase().includes(debouncedQuery.toLowerCase()))
+          );
+
+        // Deduplicate offline matches with online results
+        const finalSongs = [
+          ...offlineMatches,
+          ...combinedSongs.filter((s) => !offlineMatches.some((off) => off.id === s.id)),
+        ].slice(0, 6);
+
         setResults({
-          songs: (data?.songs || []).slice(0, 5),
-          artists: (data?.artists || []).slice(0, 3),
-          albums: (data?.albums || []).slice(0, 3),
+          songs: finalSongs,
+          artists: (searchData?.artists || []).slice(0, 3),
+          albums: (searchData?.albums || []).slice(0, 3),
         });
         setIsOpen(true);
       })
@@ -91,7 +122,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     return () => {
       active = false;
     };
-  }, [debouncedQuery]);
+  }, [debouncedQuery, offlineSongs]);
 
   // Close dropdown on click outside
   useEffect(() => {
@@ -121,16 +152,17 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!query.trim()) return;
+    const cleanQ = query.trim();
+    if (!cleanQ) return;
 
     setIsOpen(false);
     setIsMobileExpanded(false);
     inputRef.current?.blur();
 
     if (onSearchSubmit) {
-      onSearchSubmit(query.trim());
+      onSearchSubmit(cleanQ);
     } else {
-      router.push(`/search?q=${encodeURIComponent(query.trim())}`);
+      router.push(`/search?q=${encodeURIComponent(cleanQ)}`);
     }
   };
 
@@ -145,18 +177,21 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   const handleSelectSong = (song: Song) => {
     setIsOpen(false);
     setIsMobileExpanded(false);
+    inputRef.current?.blur();
     player.playSong(song);
   };
 
   const handleSelectArtist = (artist: Artist) => {
     setIsOpen(false);
     setIsMobileExpanded(false);
+    inputRef.current?.blur();
     router.push(`/artist/${artist.id}`);
   };
 
   const handleSelectAlbum = (album: Album) => {
     setIsOpen(false);
     setIsMobileExpanded(false);
+    inputRef.current?.blur();
     router.push(`/album/${album.id}`);
   };
 
@@ -202,7 +237,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       const parts = text.split(regex);
       return parts.map((part, i) =>
         regex.test(part) ? (
-          <span key={i} className="text-accent font-bold">
+          <span key={i} className="text-accent2 font-bold">
             {part}
           </span>
         ) : (
@@ -254,7 +289,12 @@ export const SearchBar: React.FC<SearchBarProps> = ({
         {/* Search Input Field */}
         <input
           ref={inputRef}
-          type="text"
+          type="search"
+          inputMode="search"
+          enterKeyHint="search"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
           value={query}
           autoFocus={autoFocus}
           onChange={(e) => {
@@ -299,7 +339,11 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             )}
 
             {!loading && !hasSuggestions && (
-              <div className="p-4 text-center text-white/50 text-sm min-h-[56px] flex items-center justify-center">
+              <div
+                onClick={() => handleSubmit()}
+                className="p-4 text-center text-white/60 text-sm hover:bg-white/[.06] cursor-pointer min-h-[56px] flex items-center justify-center gap-2"
+              >
+                <Icon name="search" size={16} className="text-accent2" />
                 Press Enter to search for “{debouncedQuery}”
               </div>
             )}
@@ -311,8 +355,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                   Songs
                 </div>
                 {results.songs.map((song, i) => {
-                  const globalIdx = i;
-                  const isSelected = selectedIndex === globalIdx;
+                  const isSelected = selectedIndex === i;
                   return (
                     <div
                       key={`song-${song.id}-${i}`}
@@ -332,11 +375,11 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                         <div className="text-sm font-semibold truncate leading-tight">
                           {highlightMatch(song.name)}
                         </div>
-                        <div className="text-xs text-white/50 truncate mt-0.5">
-                          {song.primaryArtists || song.album?.name || "Song"}
+                        <div className="text-xs text-white/45 truncate mt-0.5">
+                          {song.primaryArtists || song.album?.name || "Single"}
                         </div>
                       </div>
-                      <div className="w-8 h-8 rounded-full bg-white/10 hover:bg-accent grid place-items-center text-white/80 hover:text-white shrink-0 transition">
+                      <div className="w-8 h-8 rounded-full bg-accent/20 text-accent2 grid place-items-center shrink-0 hover:scale-105 transition">
                         <Icon name="play" size={13} fill="currentColor" />
                       </div>
                     </div>
@@ -431,7 +474,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
               className="p-3 px-4 bg-white/[.03] hover:bg-accent/20 cursor-pointer flex items-center justify-between text-sm font-medium text-white/80 hover:text-white transition min-h-[48px]"
             >
               <div className="flex items-center gap-2 truncate">
-                <Icon name="search" size={16} className="text-accent shrink-0" />
+                <Icon name="search" size={16} className="text-accent2 shrink-0" />
                 <span className="truncate">
                   See all results for <strong className="text-white">“{query}”</strong>
                 </span>
