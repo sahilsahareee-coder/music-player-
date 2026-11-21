@@ -15,7 +15,7 @@ import AddToPlaylistModal from "./AddToPlaylistModal";
 export const PlayerBar: React.FC = () => {
   const player = usePlayer();
   const library = useLibrary();
-  const { startDownload, isDownloading, getDownload } = useDownload();
+  const { startDownload, isDownloading, getDownload, isDownloaded, deleteOffline } = useDownload();
 
   const [expanded, setExpanded] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
@@ -65,6 +65,7 @@ export const PlayerBar: React.FC = () => {
 
   const isFav = library.isFav(song.id);
   const downloading = isDownloading(song.id);
+  const downloaded = isDownloaded(song.id);
   const downloadItem = getDownload(song.id);
   const progressPercent = player.duration ? (player.progress / player.duration) * 100 : 0;
 
@@ -206,18 +207,28 @@ export const PlayerBar: React.FC = () => {
           {/* Right: Download, Lyrics, Timer, Equalizer, Queue, Volume */}
           <div className="hidden md:flex items-center justify-end gap-2.5 w-80">
             <button
-              onClick={() => startDownload(song)}
+              onClick={() => (downloaded ? deleteOffline(song.id) : startDownload(song))}
               disabled={downloading}
               className={`relative transition p-1.5 rounded-lg hover:bg-white/[.06] ${
                 downloading
                   ? "text-accent2 animate-pulse"
-                  : downloadItem?.status === "completed"
+                  : downloaded
                   ? "text-emerald-400"
                   : "text-white/50 hover:text-white"
               }`}
-              title={downloading ? "Downloading…" : "Download track"}
+              title={
+                downloading
+                  ? "Downloading…"
+                  : downloaded
+                  ? "Saved offline in app (tap to remove)"
+                  : "Download track offline in app"
+              }
             >
-              <Icon name="download" size={17} />
+              {downloaded ? (
+                <Icon name="check" size={17} strokeWidth={2.6} />
+              ) : (
+                <Icon name="download" size={17} />
+              )}
             </button>
 
             <button
@@ -411,12 +422,25 @@ export const PlayerBar: React.FC = () => {
           {/* Extra utilities row */}
           <div className="flex justify-around pt-3 border-t border-white/10 text-white/60">
             <button
-              onClick={() => startDownload(song)}
+              onClick={() => (downloaded ? deleteOffline(song.id) : startDownload(song))}
               disabled={downloading}
               className="flex flex-col items-center gap-1 text-xs"
             >
-              <Icon name="download" size={18} className={downloading ? "text-accent2 animate-pulse" : ""} />
-              <span>{downloading ? "Downloading" : "Download"}</span>
+              {downloaded ? (
+                <>
+                  <Icon name="check" size={18} strokeWidth={2.8} className="text-emerald-400" />
+                  <span className="text-emerald-400 font-semibold">Offline</span>
+                </>
+              ) : (
+                <>
+                  <Icon
+                    name="download"
+                    size={18}
+                    className={downloading ? "text-accent2 animate-pulse" : ""}
+                  />
+                  <span>{downloading ? "Downloading" : "Download"}</span>
+                </>
+              )}
             </button>
             <button onClick={() => setLyricsOpen(true)} className="flex flex-col items-center gap-1 text-xs">
               <Icon name="lyrics" size={18} />

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { api, Song, Album, Playlist, getImage, formatTime } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
 import { useLibrary } from "@/context/LibraryContext";
+import { useDownload } from "@/context/DownloadContext";
 import Icon from "@/lib/icons";
 import ItemGrid from "@/components/ItemGrid";
 import SongRow from "@/components/SongRow";
@@ -64,6 +65,7 @@ export default function HomePage() {
   const router = useRouter();
   const player = usePlayer();
   const library = useLibrary();
+  const { offlineSongs } = useDownload();
 
   const [modules, setModules] = useState<any>(null);
   const [sectionData, setSectionData] = useState<Record<string, Song[]>>({});
@@ -136,7 +138,8 @@ export default function HomePage() {
     }
   }, [topArtist]);
 
-  if (error) {
+  // If offline or error, only show full-screen error if we have no offline songs or recent items
+  if (error && !modules && !offlineSongs.length && !library.recently.length) {
     return (
       <ErrorState
         title="Couldn’t load Home"
@@ -147,16 +150,21 @@ export default function HomePage() {
     );
   }
 
-  if (!modules && !error && !library.recently.length) {
+  if (!modules && !error && !offlineSongs.length && !library.recently.length) {
     return <LoadingScreen fullscreen={false} />;
   }
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const downloadedSongList = offlineSongs.map((r) => r.song);
   const trendingList = langSongs.length
     ? langSongs
     : ((modules?.trending || []) as any[]).filter((item) => item.type === "song");
-  const quickQueue = library.recently.length ? library.recently : trendingList;
+  const quickQueue = downloadedSongList.length
+    ? downloadedSongList
+    : library.recently.length
+    ? library.recently
+    : trendingList;
   const chartsPlaylists = modules ? [...(modules.playlists || []), ...(modules.charts || [])] : [];
 
   const languagesDesc = library.recently.length
@@ -165,6 +173,22 @@ export default function HomePage() {
 
   return (
     <div className="pt-2">
+      {/* Offline Alert if network failed but offline content is available */}
+      {error && !modules && (
+        <div className="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-200 text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+            <span>Offline mode &bull; Playing from saved in-app downloads</span>
+          </div>
+          <button
+            onClick={() => setReloadTrigger((n) => n + 1)}
+            className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-white font-semibold transition shrink-0"
+          >
+            Retry connection
+          </button>
+        </div>
+      )}
+
       {/* Hero Welcome Banner */}
       <div className="relative rounded-2xl overflow-hidden p-4 sm:p-10 bg-gradient-to-br from-violet-700/50 via-violet-900/25 to-zinc-900/40 border border-white/[.06]">
         {/* Waveform graphic on right */}
@@ -183,7 +207,9 @@ export default function HomePage() {
             {greeting}, {library.profile.name}
           </h1>
           <p className="text-white/60 text-xs sm:text-base mt-1 sm:mt-2.5">
-            Your mix of {languagesDesc} is ready
+            {downloadedSongList.length > 0
+              ? `${downloadedSongList.length} offline songs ready to play`
+              : `Your mix of ${languagesDesc} is ready`}
           </p>
 
           <div className="flex flex-wrap gap-2 sm:gap-3 mt-3 sm:mt-6">
@@ -192,18 +218,45 @@ export default function HomePage() {
               className="accent-bg text-white font-bold text-sm sm:text-base px-4 sm:px-6 py-2 sm:py-3 rounded-full flex items-center gap-2 hover:scale-105 transition shadow-lg shadow-accent/30"
             >
               <Icon name="play" size={16} fill="currentColor" />
-              <span>Start Listening</span>
+              <span>{downloadedSongList.length > 0 ? "Play Offline Songs" : "Start Listening"}</span>
             </button>
-            <button
-              onClick={() => trendingList.length && player.playList(trendingList, 0)}
-              className="bg-white/10 hover:bg-white/20 font-bold text-sm sm:text-base px-4 sm:px-6 py-2 sm:py-3 rounded-full flex items-center gap-2 transition border border-white/10"
-            >
-              <Icon name="trendup" size={16} />
-              <span>Explore Trending</span>
-            </button>
+            {trendingList.length > 0 && (
+              <button
+                onClick={() => trendingList.length && player.playList(trendingList, 0)}
+                className="bg-white/10 hover:bg-white/20 font-bold text-sm sm:text-base px-4 sm:px-6 py-2 sm:py-3 rounded-full flex items-center gap-2 transition border border-white/10"
+              >
+                <Icon name="trendup" size={16} />
+                <span>Explore Trending</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
+
+      {/* Offline Saved Songs Shelf */}
+      {downloadedSongList.length > 0 && (
+        <section className="mt-8">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-display font-bold text-xl sm:text-2xl flex items-center gap-2.5 text-white">
+              <span className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 grid place-items-center">
+                <Icon name="check" size={15} strokeWidth={2.8} />
+              </span>
+              Offline Downloads ({downloadedSongList.length})
+            </h2>
+            <button
+              onClick={() => player.playList(downloadedSongList, 0)}
+              className="text-xs font-bold text-accent2 hover:text-white transition flex items-center gap-1.5 bg-white/[.06] hover:bg-white/[.12] px-3 py-1.5 rounded-full"
+            >
+              <Icon name="play" size={12} fill="currentColor" /> Play All
+            </button>
+          </div>
+          <div className="flex flex-col">
+            {downloadedSongList.slice(0, 8).map((song, i) => (
+              <SongRow key={song.id || i} song={song} index={i} queue={downloadedSongList} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Trending Now */}
       <section className="mt-8">

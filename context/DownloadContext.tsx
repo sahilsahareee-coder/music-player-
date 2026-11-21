@@ -1,15 +1,27 @@
 "use client";
 
-import React, { createContext, useContext, useState, useCallback, useRef } from "react";
-import { Song, getAudioUrl } from "@/lib/api";
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+} from "react";
+import { Song, getAudioUrl, getImage } from "@/lib/api";
 import { useToast } from "./ToastContext";
+import {
+  saveDownloadedSong,
+  getAllDownloadedRecords,
+  deleteDownloadedSong,
+  OfflineSongRecord,
+} from "@/lib/offlineStorage";
 
 export type DownloadStatus = "pending" | "downloading" | "completed" | "error";
 
 export interface DownloadItem {
   id: string; // song.id
   song: Song;
-  fileName: string;
   progress: number; // 0 to 100
   loadedBytes: number;
   totalBytes: number;
@@ -22,13 +34,17 @@ export interface DownloadItem {
 
 interface DownloadContextValue {
   downloads: DownloadItem[];
+  offlineSongs: OfflineSongRecord[];
   activeCount: number;
   startDownload: (song: Song, quality?: string) => Promise<void>;
+  deleteOffline: (songId: string) => Promise<void>;
   retryDownload: (id: string) => Promise<void>;
   removeDownload: (id: string) => void;
   clearCompleted: () => void;
   isDownloading: (id: string) => boolean;
+  isDownloaded: (id: string) => boolean;
   getDownload: (id: string) => DownloadItem | undefined;
+  refreshOfflineSongs: () => Promise<void>;
 }
 
 const DownloadContext = createContext<DownloadContextValue | null>(null);
@@ -39,25 +55,38 @@ export const useDownload = () => {
   return ctx;
 };
 
-function formatSafeFilename(song: Song): string {
-  const artists = (song.primaryArtists || song.album?.name || "Artist")
-    .split(",")
-    .slice(0, 2)
-    .join(", ");
-  const raw = `${song.name} - ${artists}.m4a`;
-  return raw.replace(/[<>:"/\\|?*\x00-\x1F]/g, "").trim();
-}
-
 export const DownloadProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
+  const [offlineSongs, setOfflineSongs] = useState<OfflineSongRecord[]>([]);
   const { showToast } = useToast();
   const activeAbortsRef = useRef<Map<string, AbortController>>(new Map());
+
+  // Load existing downloaded songs from IndexedDB on startup
+  const refreshOfflineSongs = useCallback(async () => {
+    try {
+      const records = await getAllDownloadedRecords();
+      setOfflineSongs(records);
+    } catch (err) {
+      console.warn("Failed to read offline songs from IndexedDB:", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshOfflineSongs();
+  }, [refreshOfflineSongs]);
 
   const isDownloading = useCallback(
     (id: string) => {
       return downloads.some((d) => d.id === id && d.status === "downloading");
     },
     [downloads]
+  );
+
+  const isDownloaded = useCallback(
+    (id: string) => {
+      return offlineSongs.some((r) => r.id === id);
+    },
+    [offlineSongs]
   );
 
   const getDownload = useCallback(
@@ -80,8 +109,22 @@ export const DownloadProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setDownloads((prev) => prev.filter((d) => d.status === "downloading"));
   }, []);
 
+  const deleteOffline = useCallback(
+    async (songId: string) => {
+      try {
+        await deleteDownloadedSong(songId);
+        setOfflineSongs((prev) => prev.filter((s) => s.id !== songId));
+        setDownloads((prev) => prev.filter((d) => d.id !== songId));
+        showToast("Removed from offline downloads", "info");
+      } catch (err: any) {
+        showToast("Failed to remove downloaded song", "error");
+      }
+    },
+    [showToast]
+  );
+
   const executeDownload = async (item: DownloadItem) => {
-    const { id, song, url, fileName } = item;
+    const { id, song, url } = item;
     const abortController = new AbortController();
     activeAbortsRef.current.set(id, abortController);
 
@@ -95,9 +138,14 @@ export const DownloadProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
 
     try {
-      const proxyUrl = `/api/download?url=${encodeURIComponent(url)}&name=${encodeURIComponent(fileName)}`;
-      const res = await fetch(proxyUrl, {
+      // Direct CORS fetch from audio CDN (e.g. JioSaavn AAC cdn)
+      let res = await fetch(url, {
         signal: abortController.signal,
+      }).catch((fetchErr) => {
+        // Fallback to proxy if direct fetch fails
+        return fetch(`/api/download?url=${encodeURIComponent(url)}`, {
+          signal: abortController.signal,
+        });
       });
 
       if (!res.ok) {
@@ -107,45 +155,65 @@ export const DownloadProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const contentLength = res.headers.get("content-length");
       const total = contentLength ? parseInt(contentLength, 10) : 0;
 
+      let fullBlob: Blob;
+
       if (!res.body) {
-        // Fallback for browsers without stream support
-        const blob = await res.blob();
-        triggerBrowserDownload(blob, fileName);
-        markCompleted(id, total, total);
-        showToast(`Downloaded “${song.name}”`, "success");
-        return;
-      }
+        fullBlob = await res.blob();
+      } else {
+        const reader = res.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let loaded = 0;
 
-      const reader = res.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let loaded = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
+          if (value) {
+            chunks.push(value);
+            loaded += value.length;
+            const pct = total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 50;
 
-        if (value) {
-          chunks.push(value);
-          loaded += value.length;
-          const pct = total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 50;
-
-          setDownloads((prev) =>
-            prev.map((d) =>
-              d.id === id ? { ...d, loadedBytes: loaded, totalBytes: total, progress: pct } : d
-            )
-          );
+            setDownloads((prev) =>
+              prev.map((d) =>
+                d.id === id ? { ...d, loadedBytes: loaded, totalBytes: total, progress: pct } : d
+              )
+            );
+          }
         }
+
+        fullBlob = new Blob(chunks as any, { type: "audio/mp4" });
       }
 
-      const fullBlob = new Blob(chunks as any, { type: "audio/mp4" });
-      triggerBrowserDownload(fullBlob, fileName);
-      markCompleted(id, loaded, total || loaded);
-      showToast(`Downloaded “${song.name}”`, "success");
+      // Save inside internal app IndexedDB storage (not exposed in gallery/file folders!)
+      const coverUrl = getImage(song, "500x500");
+      await saveDownloadedSong(song, fullBlob, coverUrl);
+
+      // Refresh offline songs list
+      await refreshOfflineSongs();
+
+      // Mark completed
+      const totalBytes = fullBlob.size;
+      setDownloads((prev) =>
+        prev.map((d) =>
+          d.id === id
+            ? {
+                ...d,
+                status: "completed",
+                progress: 100,
+                loadedBytes: totalBytes,
+                totalBytes,
+                completedAt: Date.now(),
+              }
+            : d
+        )
+      );
+
+      showToast(`“${song.name}” saved offline in app`, "success");
     } catch (err: any) {
       if (err.name === "AbortError") {
         return;
       }
-      console.error("Download error:", err);
+      console.error("Offline download error:", err);
       setDownloads((prev) =>
         prev.map((d) =>
           d.id === id
@@ -159,54 +227,30 @@ export const DownloadProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  const markCompleted = (id: string, loaded: number, total: number) => {
-    setDownloads((prev) =>
-      prev.map((d) =>
-        d.id === id
-          ? {
-              ...d,
-              status: "completed",
-              progress: 100,
-              loadedBytes: loaded,
-              totalBytes: total,
-              completedAt: Date.now(),
-            }
-          : d
-      )
-    );
-  };
-
-  const triggerBrowserDownload = (blob: Blob, fileName: string) => {
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
-  };
-
   const startDownload = useCallback(
     async (song: Song, quality = "320kbps") => {
+      // Check if already downloaded in IndexedDB
+      if (isDownloaded(song.id)) {
+        showToast(`“${song.name}” is already saved offline`, "info");
+        return;
+      }
+
       // Check if already actively downloading
       const existing = downloads.find((d) => d.id === song.id);
       if (existing && existing.status === "downloading") {
-        showToast(`“${song.name}” is already downloading`, "info");
+        showToast(`“${song.name}” is currently downloading…`, "info");
         return;
       }
 
       const audioUrl = getAudioUrl(song, quality);
       if (!audioUrl) {
-        showToast(`Audio download not available for “${song.name}”`, "error");
+        showToast(`Audio stream not available for “${song.name}”`, "error");
         return;
       }
 
-      const fileName = formatSafeFilename(song);
       const newItem: DownloadItem = {
         id: song.id,
         song,
-        fileName,
         url: audioUrl,
         progress: 0,
         loadedBytes: 0,
@@ -216,11 +260,11 @@ export const DownloadProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
 
       setDownloads((prev) => [newItem, ...prev.filter((d) => d.id !== song.id)]);
-      showToast(`Started downloading “${song.name}”…`, "info");
+      showToast(`Downloading “${song.name}” for offline play…`, "info");
 
       executeDownload(newItem);
     },
-    [downloads, showToast]
+    [downloads, isDownloaded, showToast]
   );
 
   const retryDownload = useCallback(
@@ -239,13 +283,17 @@ export const DownloadProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     <DownloadContext.Provider
       value={{
         downloads,
+        offlineSongs,
         activeCount,
         startDownload,
+        deleteOffline,
         retryDownload,
         removeDownload,
         clearCompleted,
         isDownloading,
+        isDownloaded,
         getDownload,
+        refreshOfflineSongs,
       }}
     >
       {children}

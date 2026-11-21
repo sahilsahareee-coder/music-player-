@@ -70,28 +70,29 @@ export interface Artist {
   topAlbums?: Album[];
 }
 
-const DEFAULT_ARTWORK = "data:image/svg+xml;utf8," + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#1a1a24"/><text x="50%" y="52%" font-size="120" text-anchor="middle" dominant-baseline="middle" fill="#3a3a4a">♪</text></svg>'
-);
+const DEFAULT_ARTWORK =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#1a1a24"/><text x="50%" y="52%" font-size="120" text-anchor="middle" dominant-baseline="middle" fill="#3a3a4a">♪</text></svg>'
+  );
+
+const REMOTE_API_BASE = "https://saaz-next.vercel.app/api";
 
 function getApiBase(): string {
   if (typeof window === "undefined") {
-    return process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000/api";
+    return process.env.NEXT_PUBLIC_API_URL || REMOTE_API_BASE;
   }
-  // Check if running in Capacitor native app or static host without local /api backend
-  const isCapacitor =
-    window.location.protocol === "capacitor:" ||
-    window.location.protocol === "file:" ||
-    (window.location.hostname === "localhost" && window.location.port !== "3000");
-
-  if (isCapacitor) {
-    return "https://saaz-next.vercel.app/api";
+  // If explicitly developing on next.js dev server on port 3000
+  if (window.location.hostname === "localhost" && window.location.port === "3000") {
+    return "http://localhost:3000/api";
   }
-  return window.location.origin + "/api";
+  // In Capacitor Android, iOS, static export, or deployed environments, use the remote API
+  return process.env.NEXT_PUBLIC_API_URL || REMOTE_API_BASE;
 }
 
 async function req(endpoint: string, params?: Record<string, any>) {
-  const url = new URL(getApiBase() + endpoint);
+  const base = getApiBase();
+  const url = new URL(base + endpoint);
   if (params) {
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== null) {
@@ -100,13 +101,47 @@ async function req(endpoint: string, params?: Record<string, any>) {
     });
   }
 
-  const res = await fetch(url.toString());
-  const json = await res.json().catch(() => ({}));
+  // 10 second timeout controller so mobile app never hangs infinitely
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
 
-  if (!res.ok || json.success === false) {
-    throw new Error(json.message || `Request failed (${res.status})`);
+  try {
+    const res = await fetch(url.toString(), {
+      signal: controller.signal,
+      headers: {
+        Accept: "application/json",
+      },
+    });
+    clearTimeout(timer);
+
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json.success === false) {
+      throw new Error(json.message || `Request failed (${res.status})`);
+    }
+
+    // Cache modules for offline usage
+    if (endpoint === "/modules" && json.data && typeof window !== "undefined") {
+      try {
+        localStorage.setItem("chill:cached_modules", JSON.stringify(json.data));
+      } catch {}
+    }
+
+    return json.data;
+  } catch (err: any) {
+    clearTimeout(timer);
+
+    // If offline or request failed on modules, return cached modules if present
+    if (endpoint === "/modules" && typeof window !== "undefined") {
+      try {
+        const cached = localStorage.getItem("chill:cached_modules");
+        if (cached) {
+          return JSON.parse(cached);
+        }
+      } catch {}
+    }
+
+    throw new Error(err.name === "AbortError" ? "Network timeout" : err.message || "Request failed");
   }
-  return json.data;
 }
 
 export const api = {

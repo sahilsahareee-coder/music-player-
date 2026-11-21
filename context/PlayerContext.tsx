@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import { Song, getAudioUrl, getImage } from "@/lib/api";
 import { useLibrary } from "./LibraryContext";
+import { getDownloadedAudioBlob } from "@/lib/offlineStorage";
 
 export const EQ_FREQUENCIES = [60, 230, 910, 3600, 14000];
 
@@ -71,6 +72,7 @@ export const usePlayer = () => {
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const lib = useLibrary();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const activeBlobUrlRef = useRef<string | null>(null);
 
   if (!audioRef.current && typeof window !== "undefined") {
     if (!globalAudio) {
@@ -212,10 +214,36 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const audio = audioRef.current;
     if (!audio || !current) return;
 
-    const url = getAudioUrl(current, quality);
-    if (url) {
-      if (audio.src !== url) {
-        audio.src = url;
+    let isMounted = true;
+
+    const loadAudioSource = async () => {
+      let resolvedSrc: string | null = null;
+
+      // 1. Check if song has been saved offline in IndexedDB
+      try {
+        const offlineBlob = await getDownloadedAudioBlob(current.id);
+        if (offlineBlob && isMounted) {
+          if (activeBlobUrlRef.current) {
+            try {
+              URL.revokeObjectURL(activeBlobUrlRef.current);
+            } catch {}
+          }
+          resolvedSrc = URL.createObjectURL(offlineBlob);
+          activeBlobUrlRef.current = resolvedSrc;
+        }
+      } catch (e) {
+        console.warn("Could not load offline audio:", e);
+      }
+
+      // 2. Fallback to online streaming URL
+      if (!resolvedSrc && isMounted) {
+        resolvedSrc = getAudioUrl(current, quality);
+      }
+
+      if (!resolvedSrc || !isMounted) return;
+
+      if (audio.src !== resolvedSrc) {
+        audio.src = resolvedSrc;
         if (autoPlayNextRef.current) {
           audio
             .play()
@@ -241,7 +269,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ],
         });
       }
-    }
+    };
+
+    loadAudioSource();
+
+    return () => {
+      isMounted = false;
+    };
   }, [index, current?.id, quality]);
 
   // Audio Event Listeners

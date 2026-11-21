@@ -36,6 +36,7 @@ export const Sidebar: React.FC = () => {
     { href: "/albums", label: "Albums", icon: "album" },
     { href: "/artists", label: "Artists", icon: "artist" },
     { href: "/favorites", label: "Liked Songs", icon: "heart" },
+    { href: "/downloads", label: "Downloads", icon: "download" },
   ];
 
   const isActive = (path: string) => {

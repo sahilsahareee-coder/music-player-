@@ -18,7 +18,7 @@ interface SongRowProps {
 export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }) => {
   const player = usePlayer();
   const library = useLibrary();
-  const { startDownload, isDownloading, getDownload } = useDownload();
+  const { startDownload, isDownloading, getDownload, isDownloaded, deleteOffline } = useDownload();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
@@ -28,6 +28,7 @@ export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }
   const isPlayable = !!getAudioUrl(song);
   const isFavorite = library.isFav(song.id);
   const downloading = isDownloading(song.id);
+  const downloaded = isDownloaded(song.id);
   const downloadItem = getDownload(song.id);
 
   useEffect(() => {
@@ -42,7 +43,7 @@ export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }
   }, [menuOpen]);
 
   const handleRowClick = () => {
-    if (!isPlayable) return;
+    if (!isPlayable && !downloaded) return;
     if (queue && index !== undefined) {
       player.playList(queue, index);
     } else {
@@ -58,16 +59,20 @@ export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }
   const handleDownloadClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     setMenuOpen(false);
-    startDownload(song);
+    if (downloaded) {
+      deleteOffline(song.id);
+    } else {
+      startDownload(song);
+    }
   };
 
   return (
     <>
       <div
         onClick={handleRowClick}
-        className={`group grid grid-cols-[26px_44px_1fr_auto] sm:grid-cols-[28px_44px_1fr_1fr_28px_46px_28px] items-center gap-3 px-2.5 py-2 rounded-xl cursor-pointer transition select-none ${
+        className={`group grid grid-cols-[26px_44px_1fr_auto_auto] sm:grid-cols-[28px_44px_1fr_1fr_28px_46px_28px_28px] items-center gap-2.5 sm:gap-3 px-2 sm:px-2.5 py-2 rounded-xl cursor-pointer transition select-none ${
           isCurrent ? "bg-accent/15" : "hover:bg-white/[.06] active:bg-white/[.06]"
-        } ${isPlayable ? "" : "opacity-40 pointer-events-none"}`}
+        } ${isPlayable || downloaded ? "" : "opacity-40 pointer-events-none"}`}
       >
         {/* Track Number / Play state */}
         <div className="text-center text-white/45 text-sm flex items-center justify-center">
@@ -118,9 +123,9 @@ export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }
             <span className="truncate">
               {song.primaryArtists || song.album?.name || "Single"}
             </span>
-            {downloadItem?.status === "completed" && (
-              <span className="shrink-0 text-[10px] text-emerald-400 font-bold bg-emerald-500/15 px-1 rounded">
-                Downloaded
+            {downloaded && (
+              <span className="shrink-0 text-[10px] text-emerald-400 font-bold bg-emerald-500/15 px-1 rounded flex items-center gap-0.5">
+                <Icon name="check" size={10} strokeWidth={3} /> Offline
               </span>
             )}
           </div>
@@ -153,6 +158,29 @@ export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }
             formatTime(song.duration)
           )}
         </div>
+
+        {/* Direct Download Button (Mobile & Desktop) */}
+        <button
+          type="button"
+          onClick={handleDownloadClick}
+          disabled={downloading}
+          className={`w-7 h-7 grid place-items-center rounded-full transition active:scale-90 ${
+            downloaded
+              ? "text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20"
+              : downloading
+              ? "text-accent2 animate-pulse"
+              : "text-white/40 hover:text-white hover:bg-white/10"
+          }`}
+          title={downloaded ? "Saved offline (tap to remove)" : "Save song offline in app"}
+        >
+          {downloaded ? (
+            <Icon name="check" size={15} strokeWidth={2.5} />
+          ) : downloading ? (
+            <span className="text-[10px] font-bold">{downloadItem?.progress || 0}%</span>
+          ) : (
+            <Icon name="download" size={15} />
+          )}
+        </button>
 
         {/* More Options / Context Menu */}
         <div className="relative" ref={menuRef} onClick={(e) => e.stopPropagation()}>
@@ -203,7 +231,16 @@ export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }
                 disabled={downloading}
                 className="w-full flex items-center gap-2.5 px-3 py-2 text-white/80 hover:text-white hover:bg-white/[.08] transition disabled:opacity-50"
               >
-                <Icon name="download" size={14} /> {downloading ? "Downloading…" : "Download"}
+                {downloaded ? (
+                  <>
+                    <Icon name="trash" size={14} className="text-rose-400" /> Remove offline copy
+                  </>
+                ) : (
+                  <>
+                    <Icon name="download" size={14} />{" "}
+                    {downloading ? "Downloading…" : "Download offline"}
+                  </>
+                )}
               </button>
               {onRemove && (
                 <button
