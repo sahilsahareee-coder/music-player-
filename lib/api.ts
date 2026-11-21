@@ -1,3 +1,5 @@
+import { DEFAULT_MODULES } from "./defaultMusic";
+
 export interface ImageQuality {
   quality: string;
   url: string;
@@ -90,6 +92,31 @@ function getApiBase(): string {
   return process.env.NEXT_PUBLIC_API_URL || REMOTE_API_BASE;
 }
 
+async function nativeHttp(targetUrl: string): Promise<any> {
+  if (typeof window === "undefined") return null;
+  try {
+    const cap = (window as any).Capacitor;
+    const httpPlugin = cap?.Plugins?.CapacitorHttp || (window as any).CapacitorHttp;
+    if (httpPlugin && typeof httpPlugin.request === "function") {
+      const res = await httpPlugin.request({
+        method: "GET",
+        url: targetUrl,
+        headers: { Accept: "application/json" },
+      });
+      let data = res.data;
+      if (typeof data === "string") {
+        try {
+          data = JSON.parse(data);
+        } catch {}
+      }
+      return data;
+    }
+  } catch (e) {
+    // ignore and fall back
+  }
+  return null;
+}
+
 async function req(endpoint: string, params?: Record<string, any>) {
   const base = getApiBase();
   const url = new URL(base + endpoint);
@@ -101,9 +128,26 @@ async function req(endpoint: string, params?: Record<string, any>) {
     });
   }
 
-  // 10 second timeout controller so mobile app never hangs infinitely
+  // 1. Try native Capacitor HTTP on Android (completely bypasses browser CORS)
+  try {
+    const nativeRes = await nativeHttp(url.toString());
+    if (nativeRes) {
+      if (nativeRes.success !== false && nativeRes.data) {
+        if (endpoint === "/modules" && typeof window !== "undefined") {
+          try {
+            localStorage.setItem("chill:cached_modules", JSON.stringify(nativeRes.data));
+          } catch {}
+        }
+        return nativeRes.data;
+      }
+    }
+  } catch (err) {
+    console.warn("Native HTTP failed, trying standard fetch:", err);
+  }
+
+  // 2. Standard fetch fallback
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10000);
+  const timer = setTimeout(() => controller.abort(), 8000);
 
   try {
     const res = await fetch(url.toString(), {
@@ -119,7 +163,6 @@ async function req(endpoint: string, params?: Record<string, any>) {
       throw new Error(json.message || `Request failed (${res.status})`);
     }
 
-    // Cache modules for offline usage
     if (endpoint === "/modules" && json.data && typeof window !== "undefined") {
       try {
         localStorage.setItem("chill:cached_modules", JSON.stringify(json.data));
@@ -130,14 +173,17 @@ async function req(endpoint: string, params?: Record<string, any>) {
   } catch (err: any) {
     clearTimeout(timer);
 
-    // If offline or request failed on modules, return cached modules if present
-    if (endpoint === "/modules" && typeof window !== "undefined") {
-      try {
-        const cached = localStorage.getItem("chill:cached_modules");
-        if (cached) {
-          return JSON.parse(cached);
-        }
-      } catch {}
+    // If offline or request failed on modules, return cached or embedded DEFAULT_MODULES
+    if (endpoint === "/modules") {
+      if (typeof window !== "undefined") {
+        try {
+          const cached = localStorage.getItem("chill:cached_modules");
+          if (cached) {
+            return JSON.parse(cached);
+          }
+        } catch {}
+      }
+      return DEFAULT_MODULES;
     }
 
     throw new Error(err.name === "AbortError" ? "Network timeout" : err.message || "Request failed");
@@ -145,7 +191,15 @@ async function req(endpoint: string, params?: Record<string, any>) {
 }
 
 export const api = {
-  modules: () => req("/modules"),
+  modules: async () => {
+    try {
+      const data = await req("/modules");
+      if (data && (data.trending || data.charts)) {
+        return data;
+      }
+    } catch {}
+    return DEFAULT_MODULES;
+  },
   search: (q: string) => req("/search", { q }),
   searchSongs: (q: string, page = 1, limit = 40) => req("/search/songs", { q, page, limit }),
   searchAlbums: (q: string, page = 1, limit = 40) => req("/search/albums", { q, page, limit }),

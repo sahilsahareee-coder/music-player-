@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { api, Song, Album, Playlist, getImage, formatTime } from "@/lib/api";
+import { DEFAULT_MODULES } from "@/lib/defaultMusic";
 import { usePlayer } from "@/context/PlayerContext";
 import { useLibrary } from "@/context/LibraryContext";
 import { useDownload } from "@/context/DownloadContext";
@@ -67,7 +68,7 @@ export default function HomePage() {
   const library = useLibrary();
   const { offlineSongs } = useDownload();
 
-  const [modules, setModules] = useState<any>(null);
+  const [modules, setModules] = useState<any>(DEFAULT_MODULES);
   const [sectionData, setSectionData] = useState<Record<string, Song[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState("All Music");
