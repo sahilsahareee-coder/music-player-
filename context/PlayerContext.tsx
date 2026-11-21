@@ -484,9 +484,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [current, playing]);
 
-  // MediaSession action handlers
+  // MediaSession action handlers and playbackState
   useEffect(() => {
     if (!("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+    } catch {}
+
     navigator.mediaSession.setActionHandler("play", play);
     navigator.mediaSession.setActionHandler("pause", pause);
     navigator.mediaSession.setActionHandler("previoustrack", prev);
@@ -494,7 +498,35 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     navigator.mediaSession.setActionHandler("seekto", (details) => {
       if (details.seekTime !== undefined) seek(details.seekTime);
     });
-  }, [play, pause, prev, next, seek]);
+  }, [playing, play, pause, prev, next, seek]);
+
+  // Handle Android hardware back button in Capacitor
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const cap = (window as any).Capacitor;
+      if (cap?.Plugins?.App) {
+        cap.Plugins.App.addListener("backButton", ({ canGoBack }: any) => {
+          if (canGoBack || window.history.length > 1) {
+            window.history.back();
+          } else {
+            cap.Plugins.App.exitApp();
+          }
+        });
+      }
+      // Also register standard backbutton document event
+      const onBack = (e: Event) => {
+        e.preventDefault();
+        if (window.history.length > 1) {
+          window.history.back();
+        }
+      };
+      document.addEventListener("backbutton", onBack, false);
+      return () => {
+        document.removeEventListener("backbutton", onBack);
+      };
+    } catch {}
+  }, []);
 
   return (
     <PlayerContext.Provider

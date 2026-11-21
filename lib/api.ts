@@ -74,8 +74,24 @@ const DEFAULT_ARTWORK = "data:image/svg+xml;utf8," + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#1a1a24"/><text x="50%" y="52%" font-size="120" text-anchor="middle" dominant-baseline="middle" fill="#3a3a4a">♪</text></svg>'
 );
 
+function getApiBase(): string {
+  if (typeof window === "undefined") {
+    return process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000/api";
+  }
+  // Check if running in Capacitor native app or static host without local /api backend
+  const isCapacitor =
+    window.location.protocol === "capacitor:" ||
+    window.location.protocol === "file:" ||
+    (window.location.hostname === "localhost" && window.location.port !== "3000");
+
+  if (isCapacitor) {
+    return "https://saaz-next.vercel.app/api";
+  }
+  return window.location.origin + "/api";
+}
+
 async function req(endpoint: string, params?: Record<string, any>) {
-  const url = new URL("/api" + endpoint, typeof window !== "undefined" ? window.location.origin : "http://localhost:3000");
+  const url = new URL(getApiBase() + endpoint);
   if (params) {
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== null) {
