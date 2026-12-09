@@ -211,6 +211,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const loadedSongKeyRef = useRef<string>("");
   const activeStreamUrlRef = useRef<string>("");
   const loadGenRef = useRef<number>(0);
+  const endedHandledGenRef = useRef<number>(-1);
   const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
   const currentRef = useRef<Song | null>(current);
@@ -260,9 +261,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     const gen = ++loadGenRef.current;
+    endedHandledGenRef.current = -1;
     let isMounted = true;
     retryCountRef.current = 0;
     userPausedRef.current = false;
+    if (pendingSeekRef.current === null) {
+      setProgress(0);
+    }
+    setDuration(0);
 
     const loadAudioSource = async () => {
       let resolvedSrc: string | null = null;
@@ -306,7 +312,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      if (!resolvedSrc || !isMounted || gen !== loadGenRef.current) return;
+      if (!resolvedSrc || !isMounted || gen !== loadGenRef.current) {
+        if (isMounted && gen === loadGenRef.current && !resolvedSrc) {
+          setBuffering(false);
+          setPlaying(false);
+        }
+        return;
+      }
 
       loadedSongKeyRef.current = songKey;
       const shouldResetSrc = activeStreamUrlRef.current !== resolvedSrc;
@@ -318,6 +330,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           audio.removeAttribute("crossorigin");
         }
         audio.src = resolvedSrc;
+        audio.load();
         setBuffering(true);
         if (autoPlayNextRef.current) {
           audio
@@ -475,6 +488,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const onEnded = () => {
       clearStallTimer();
       setBuffering(false);
+      if (endedHandledGenRef.current === loadGenRef.current) return;
+      endedHandledGenRef.current = loadGenRef.current;
       handleNextTrack(true);
     };
     const onPlay = () => {
@@ -546,6 +561,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const curShuffle = shuffleRef.current;
 
     if (isNaturalEnd && curRepeat === "one" && audioRef.current) {
+      endedHandledGenRef.current = -1;
+      setProgress(0);
       audioRef.current.currentTime = 0;
       audioRef.current.play().catch(() => {});
       return;
@@ -556,13 +573,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       while (nextIdx === curIndex) {
         nextIdx = Math.floor(Math.random() * curQueue.length);
       }
+      autoPlayNextRef.current = true;
       setIndex(nextIdx);
       return;
     }
 
     if (curIndex < curQueue.length - 1) {
-      setIndex((i) => i + 1);
+      autoPlayNextRef.current = true;
+      setIndex(curIndex + 1);
     } else if (curRepeat === "all" && curQueue.length > 0) {
+      autoPlayNextRef.current = true;
       setIndex(0);
     } else {
       setPlaying(false);

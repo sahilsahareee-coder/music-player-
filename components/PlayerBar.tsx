@@ -177,6 +177,17 @@ export const PlayerBar: React.FC = () => {
               </button>
 
               <button
+                onClick={() => setLyricsOpen((o) => !o)}
+                className={`md:hidden w-8 h-8 grid place-items-center rounded-full transition ${
+                  lyricsOpen ? "text-accent2 bg-white/10" : "text-white/55 hover:text-white"
+                }`}
+                title="Lyrics"
+                aria-label="Lyrics"
+              >
+                <Icon name="lyrics" size={16} />
+              </button>
+
+              <button
                 onClick={player.toggleRepeat}
                 className={`relative hidden sm:grid place-items-center w-7 h-7 rounded-full transition ${
                   player.repeat !== "off" ? "text-accent2" : "text-white/45 hover:text-white"
@@ -244,9 +255,12 @@ export const PlayerBar: React.FC = () => {
             </button>
 
             <button
-              onClick={() => setLyricsOpen(true)}
-              className="text-white/50 hover:text-white transition p-1.5 rounded-lg hover:bg-white/[.06]"
+              onClick={() => setLyricsOpen((o) => !o)}
+              className={`transition p-1.5 rounded-lg hover:bg-white/[.06] ${
+                lyricsOpen ? "text-accent2 bg-white/[.08]" : "text-white/50 hover:text-white"
+              }`}
               title="Lyrics"
+              aria-label="Lyrics"
             >
               <Icon name="lyrics" size={17} />
             </button>

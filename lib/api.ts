@@ -1,5 +1,7 @@
 import { DEFAULT_MODULES } from "./defaultMusic";
 import { saveCachedEntity, getCachedEntity, OfflineEntityType } from "./offlineStorage";
+import { LyricsData, normalizePlainLyrics } from "./lyrics";
+import { extractArtistNames } from "./search";
 
 export interface ImageQuality {
   quality: string;
@@ -283,6 +285,54 @@ export const api = {
   artistAlbums: (id: string, page = 1, signal?: AbortSignal) =>
     reqWithEntityCache<any>(`artist_albums:${id}:${page}`, "artist_albums", `/artist/${id}/albums`, { page }, signal),
   lyrics: (id: string) => req(`/lyrics/${id}`),
+  songLyrics: async (song: Song, signal?: AbortSignal): Promise<LyricsData> => {
+    try {
+      const data = await req(
+        "/lyrics",
+        {
+          id: song.id,
+          track: song.name,
+          artist: extractArtistNames(song) || song.primaryArtists || "",
+          album: song.album?.name || "",
+          duration: song.duration ? Math.round(song.duration) : undefined,
+        },
+        signal
+      );
+      if (data && typeof data === "object") {
+        return {
+          syncedLyrics: data.syncedLyrics || null,
+          plainLyrics: data.plainLyrics || null,
+          instrumental: Boolean(data.instrumental),
+          source: data.source || "none",
+        };
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError") throw err;
+      // Fallback for native Capacitor builds where /api/lyrics may not exist on remote host
+      try {
+        const legacy = await req(`/lyrics/${song.id}`, undefined, signal);
+        const raw = legacy?.lyrics;
+        const normalized = normalizePlainLyrics(raw);
+        if (normalized) {
+          return {
+            syncedLyrics: null,
+            plainLyrics: normalized,
+            instrumental: false,
+            source: "saavn",
+          };
+        }
+      } catch (fallbackErr: any) {
+        if (fallbackErr?.name === "AbortError") throw fallbackErr;
+      }
+    }
+
+    return {
+      syncedLyrics: null,
+      plainLyrics: null,
+      instrumental: false,
+      source: "none",
+    };
+  },
 };
 
 export function getImage(item: any, quality = "500x500"): string {
