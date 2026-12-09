@@ -222,7 +222,7 @@ async function req(endpoint: string, params?: Record<string, any>, externalSigna
   }
 }
 
-async function reqWithEntityCache<T>(
+async function reqWithEntityCache<T = any>(
   cacheKey: string,
   entityType: OfflineEntityType,
   endpoint: string,
@@ -268,12 +268,12 @@ export const api = {
   searchPlaylists: (q: string, page = 1, limit = 40, signal?: AbortSignal) =>
     req("/search/playlists", { q, page, limit }, signal),
   song: (id: string) => req(`/song/${id}`),
-  album: (id: string) => reqWithEntityCache(`album:${id}`, "album", `/album/${id}`),
-  playlist: (id: string) => reqWithEntityCache(`playlist:${id}`, "playlist", `/playlist/${id}`),
+  album: (id: string) => reqWithEntityCache<any>(`album:${id}`, "album", `/album/${id}`),
+  playlist: (id: string) => reqWithEntityCache<any>(`playlist:${id}`, "playlist", `/playlist/${id}`),
   artist: (id: string, signal?: AbortSignal) =>
-    reqWithEntityCache(`artist:${id}`, "artist", `/artist/${id}`, undefined, signal),
+    reqWithEntityCache<any>(`artist:${id}`, "artist", `/artist/${id}`, undefined, signal),
   artistSongs: (id: string, page = 1, sortBy = "popularity", sortOrder = "desc", signal?: AbortSignal) =>
-    reqWithEntityCache(
+    reqWithEntityCache<any>(
       `artist_songs:${id}:${page}:${sortBy}:${sortOrder}`,
       "artist_songs",
       `/artist/${id}/songs`,
@@ -281,7 +281,7 @@ export const api = {
       signal
     ),
   artistAlbums: (id: string, page = 1, signal?: AbortSignal) =>
-    reqWithEntityCache(`artist_albums:${id}:${page}`, "artist_albums", `/artist/${id}/albums`, { page }, signal),
+    reqWithEntityCache<any>(`artist_albums:${id}:${page}`, "artist_albums", `/artist/${id}/albums`, { page }, signal),
   lyrics: (id: string) => req(`/lyrics/${id}`),
 };
 

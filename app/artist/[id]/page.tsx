@@ -73,11 +73,11 @@ export default function ArtistDetailsPage() {
           return;
         }
 
-        const rawArtist = artistSettled.value;
-        const normalizedArtist = normalizeArtist(rawArtist) || {
-          ...rawArtist,
-          id: String(rawArtist.id || id),
-          name: decodeHtmlEntities(rawArtist.name || "Artist"),
+        const rawArtist: any = artistSettled.value;
+        const normalizedArtist: Artist = normalizeArtist(rawArtist) || {
+          ...(typeof rawArtist === "object" && rawArtist !== null ? rawArtist : {}),
+          id: String(rawArtist?.id || id),
+          name: decodeHtmlEntities(rawArtist?.name || "Artist"),
         };
 
         const topSongsList = extractArray(rawArtist, "topSongs")
