@@ -85,12 +85,15 @@ function getApiBase(): string {
   if (typeof window === "undefined") {
     return process.env.NEXT_PUBLIC_API_URL || REMOTE_API_BASE;
   }
-  // If explicitly developing on next.js dev server on port 3000
-  if (window.location.hostname === "localhost" && window.location.port === "3000") {
-    return "http://localhost:3000/api";
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL;
   }
-  // In Capacitor Android, iOS, static export, or deployed environments, use the remote API
-  return process.env.NEXT_PUBLIC_API_URL || REMOTE_API_BASE;
+  const cap = (window as any).Capacitor;
+  const isNative = !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
+  if (!isNative && (window.location.protocol === "http:" || window.location.protocol === "https:")) {
+    return `${window.location.origin}/api`;
+  }
+  return REMOTE_API_BASE;
 }
 
 async function nativeHttp(targetUrl: string): Promise<any> {
