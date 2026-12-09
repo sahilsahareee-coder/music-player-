@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useRef, useCallback } from "react";
+import React, { createContext, useContext, useState, useRef, useCallback, useEffect } from "react";
 import { createPortal } from "react-dom";
 
 interface DialogOptions {
@@ -33,7 +33,12 @@ export const useDialog = () => {
 export const DialogProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [inputVal, setInputVal] = useState("");
+  const [mounted, setMounted] = useState(false);
   const resolverRef = useRef<((val: any) => void) | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const openDialog = (opts: DialogState): Promise<any> => {
     return new Promise((resolve) => {
@@ -65,7 +70,7 @@ export const DialogProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   return (
     <DialogContext.Provider value={{ prompt, confirm }}>
       {children}
-      {dialog && typeof document !== "undefined" &&
+      {mounted && dialog &&
         createPortal(
           <div
             onClick={() => closeDialog(cancelValue)}

@@ -17,19 +17,19 @@ export const MobileNav: React.FC = () => {
   ];
 
   return (
-    <nav className="md:hidden fixed bottom-0 inset-x-0 z-20 h-14 bg-[#08080c]/95 backdrop-blur-xl border-t border-white/[.08] flex items-center justify-around px-2 text-white/60">
+    <nav className="md:hidden fixed bottom-0 inset-x-0 z-20 min-h-[56px] pb-safe bg-[#08080c]/95 backdrop-blur-xl border-t border-white/[.08] flex items-center justify-around px-1 text-white/60">
       {links.map((link) => {
         const active = link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
         return (
           <Link
             key={link.href}
             href={link.href}
-            className={`flex flex-col items-center gap-1 py-1 px-3 transition ${
+            className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 transition min-w-0 ${
               active ? "text-accent2" : "hover:text-white"
             }`}
           >
             <Icon name={link.icon} size={20} />
-            <span className="text-[10px] font-semibold">{link.label}</span>
+            <span className="text-[10px] font-semibold truncate max-w-full">{link.label}</span>
           </Link>
         );
       })}

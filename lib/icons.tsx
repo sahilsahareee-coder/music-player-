@@ -26,6 +26,7 @@ const ICON_PATHS: Record<string, string | string[]> = {
   prev: ["M19 20 9 12l10-8z", "M5 19V5"],
   nextt: ["M5 4l10 8-10 8z", "M19 5v14"],
   vol: "M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14",
+  mute: ["M11 5 6 9H2v6h4l5 4z", "M23 9l-6 6", "M17 9l6 6"],
   library: "M3 4h4v16H3zM10 4h4v16h-4zM17.5 5.2l3 .8-3.5 13-3-.8z",
   album: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z",
   bell: "M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0",

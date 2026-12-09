@@ -12,11 +12,17 @@ import Header from "@/components/Header";
 import PlayerBar from "@/components/PlayerBar";
 import MobileNav from "@/components/MobileNav";
 import OnboardingModal from "@/components/OnboardingModal";
+import PwaManager from "@/components/PwaManager";
 
 export const metadata: Metadata = {
   title: `${SITE_CONFIG.name} — ${SITE_CONFIG.tagline}`,
   description: "Stream millions of songs free.",
   manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: SITE_CONFIG.name,
+  },
   icons: {
     icon: "/icon.png",
     apple: "/apple-icon.png",
@@ -47,18 +53,18 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="bg-ink text-[#f3f3f7] antialiased h-screen w-screen overflow-hidden flex flex-col">
+      <body className="bg-ink text-[#f3f3f7] antialiased h-[100dvh] w-full overflow-hidden flex flex-col">
         <LibraryProvider>
           <ToastProvider>
             <DownloadProvider>
               <PlayerProvider>
                 <RoomProvider>
                   <DialogProvider>
-                    <div className="flex-1 flex overflow-hidden">
+                    <div className="flex-1 flex overflow-hidden min-w-0">
                       <Sidebar />
                       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
                         <Header />
-                        <main className="flex-1 overflow-y-auto px-4 sm:px-8 pb-32 md:pb-28">
+                        <main className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-8 pb-36 md:pb-28">
                           {children}
                         </main>
                       </div>
@@ -67,6 +73,7 @@ export default function RootLayout({
                     <PlayerBar />
                     <MobileNav />
                     <OnboardingModal />
+                    <PwaManager />
                   </DialogProvider>
                 </RoomProvider>
               </PlayerProvider>

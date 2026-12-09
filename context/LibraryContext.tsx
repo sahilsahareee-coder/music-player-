@@ -49,10 +49,10 @@ export interface LibraryData {
   settings: UserSettings;
 }
 
-const getDefaultData = (): LibraryData => ({
+const DEFAULT_DATA: LibraryData = {
   profile: {
-    name: generateRandomName(),
-    seed: Math.random().toString(36).slice(2, 8),
+    name: "Listener",
+    seed: "chill",
   },
   onboarded: false,
   favorites: [],
@@ -67,7 +67,7 @@ const getDefaultData = (): LibraryData => ({
       preset: "Flat",
     },
   },
-});
+};
 
 interface LibraryContextValue extends LibraryData {
   ready: boolean;
@@ -95,7 +95,7 @@ export const useLibrary = () => {
 };
 
 export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [data, setData] = useState<LibraryData>(getDefaultData);
+  const [data, setData] = useState<LibraryData>(DEFAULT_DATA);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -108,6 +108,14 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
           ...parsed,
           profile: { ...prev.profile, ...parsed.profile },
           settings: { ...prev.settings, ...parsed.settings },
+        }));
+      } else {
+        setData((prev) => ({
+          ...prev,
+          profile: {
+            name: generateRandomName(),
+            seed: Math.random().toString(36).slice(2, 8),
+          },
         }));
       }
     } catch (e) {
@@ -226,7 +234,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const clearData = useCallback(() => {
     setData((prev) => ({
-      ...getDefaultData(),
+      ...DEFAULT_DATA,
       profile: prev.profile,
     }));
   }, []);

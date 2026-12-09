@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { api, Album, getImage } from "@/lib/api";
+import { extractArtistLinks, extractArray, normalizeArtist } from "@/lib/search";
 import { usePlayer } from "@/context/PlayerContext";
 import Icon from "@/lib/icons";
 import SongRow from "@/components/SongRow";
@@ -11,6 +12,7 @@ import ErrorState from "@/components/ErrorState";
 
 export default function AlbumDetailsPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const player = usePlayer();
 
   const [album, setAlbum] = useState<Album | null>(null);
@@ -41,6 +43,25 @@ export default function AlbumDetailsPage() {
   }
 
   const songs = album.songs || [];
+  const artistLinks = extractArtistLinks(album);
+
+  const handleArtistClick = async (artist: { id?: string; name: string }) => {
+    if (artist.id) {
+      router.push(`/artist/${artist.id}`);
+      return;
+    }
+    try {
+      const res = await api.searchArtists(artist.name, 1, 1);
+      const first = extractArray(res).map(normalizeArtist).find(Boolean);
+      if (first?.id) {
+        router.push(`/artist/${first.id}`);
+      } else {
+        router.push(`/search?q=${encodeURIComponent(artist.name)}`);
+      }
+    } catch {
+      router.push(`/search?q=${encodeURIComponent(artist.name)}`);
+    }
+  };
 
   return (
     <div className="animate-enter">
@@ -61,9 +82,24 @@ export default function AlbumDetailsPage() {
           <h1 className="font-display font-extrabold text-3xl sm:text-5xl leading-tight text-white">
             {album.name}
           </h1>
-          {album.primaryArtists && (
+          {artistLinks.length > 0 ? (
+            <p className="font-semibold text-white/80 flex flex-wrap gap-x-1 justify-center sm:justify-start">
+              {artistLinks.map((a, idx) => (
+                <React.Fragment key={`${a.id || a.name}-${idx}`}>
+                  {idx > 0 && <span>,</span>}
+                  <button
+                    type="button"
+                    onClick={() => handleArtistClick(a)}
+                    className="hover:text-accent2 hover:underline transition"
+                  >
+                    {a.name}
+                  </button>
+                </React.Fragment>
+              ))}
+            </p>
+          ) : album.primaryArtists ? (
             <p className="font-semibold text-white/80">{album.primaryArtists}</p>
-          )}
+          ) : null}
           <p className="text-white/45 text-sm">
             {album.year ? `${album.year} · ` : ""}
             {songs.length === 1 ? "1 song" : `${songs.length} songs`}

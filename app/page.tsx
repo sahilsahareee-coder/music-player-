@@ -1,12 +1,20 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import React, { useState, useEffect, useMemo, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { api, Song, Album, Playlist, getImage, formatTime } from "@/lib/api";
+import {
+  normalizeQuery,
+  extractArray,
+  normalizeSong,
+  rankSongs,
+  filterOfflineSongs,
+} from "@/lib/search";
 import { DEFAULT_MODULES } from "@/lib/defaultMusic";
 import { usePlayer } from "@/context/PlayerContext";
 import { useLibrary } from "@/context/LibraryContext";
 import { useDownload } from "@/context/DownloadContext";
+import { useNetworkStatus } from "@/lib/useNetworkStatus";
 import Icon from "@/lib/icons";
 import ItemGrid from "@/components/ItemGrid";
 import SongRow from "@/components/SongRow";
@@ -49,7 +57,9 @@ const SECTIONS = [
   { key: "classic", title: "90s Classics", icon: "album", q: "90s hindi hits" },
 ];
 
-const WAVE_BARS = Array.from({ length: 60 }, (_, i) => 12 + 60 * Math.abs(Math.sin(0.5 * i)) + (i % 4) * 4);
+const WAVE_BARS = Array.from({ length: 60 }, (_, i) =>
+  Number((12 + 60 * Math.abs(Math.sin(0.5 * i)) + (i % 4) * 4).toFixed(2))
+);
 
 const GRADIENT_CARD_COLORS = [
   "from-emerald-500/25",
@@ -62,11 +72,19 @@ const GRADIENT_CARD_COLORS = [
   "from-pink-500/25",
 ];
 
-export default function HomePage() {
+function HomeContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const player = usePlayer();
   const library = useLibrary();
-  const { offlineSongs } = useDownload();
+  const { offlineSongs, isDownloaded } = useDownload();
+  const { isOnline, isOffline, verifyConnectivity } = useNetworkStatus();
+
+  const urlQ = searchParams.get("q") || "";
+  const [searchQuery, setSearchQuery] = useState(urlQ);
+  const [searchResults, setSearchResults] = useState<Song[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
 
   const [modules, setModules] = useState<any>(DEFAULT_MODULES);
   const [sectionData, setSectionData] = useState<Record<string, Song[]>>({});
@@ -77,18 +95,97 @@ export default function HomePage() {
   const [langSongs, setLangSongs] = useState<Song[]>([]);
   const [recommendedSongs, setRecommendedSongs] = useState<Song[]>([]);
   const [reloadTrigger, setReloadTrigger] = useState(0);
+  const [greeting, setGreeting] = useState("Welcome back");
 
-  // Fetch Homepage Modules (trending, charts, playlists, releases)
   useEffect(() => {
+    const hour = new Date().getHours();
+    setGreeting(hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening");
+  }, []);
+
+  // Sync search query from URL parameter (?q=...)
+  useEffect(() => {
+    setSearchQuery(urlQ);
+  }, [urlQ]);
+
+  // Execute Search directly on Home Screen when searchQuery exists
+  useEffect(() => {
+    const cleanQ = normalizeQuery(searchQuery);
+    if (!cleanQ) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      setSearchError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+    setSearchLoading(true);
+    setSearchError(null);
+
+    Promise.allSettled([
+      api.searchSongs(cleanQ, 1, 35, controller.signal),
+      api.search(cleanQ, controller.signal),
+    ])
+      .then(([songsSettled, searchSettled]) => {
+        if (!active || controller.signal.aborted) return;
+
+        const songsOk = songsSettled.status === "fulfilled";
+        const searchOk = searchSettled.status === "fulfilled";
+
+        const songResults = songsOk
+          ? extractArray(songsSettled.value)
+              .map(normalizeSong)
+              .filter((s): s is Song => s !== null)
+          : [];
+
+        const searchData = searchOk ? searchSettled.value : null;
+        const fallbackSongs = extractArray(searchData, "songs")
+          .map(normalizeSong)
+          .filter((s): s is Song => s !== null);
+
+        const offlineMatches = filterOfflineSongs(offlineSongs, cleanQ);
+        const list = rankSongs([...offlineMatches, ...songResults, ...fallbackSongs], cleanQ);
+
+        if (!songsOk && !searchOk && offlineMatches.length === 0) {
+          setSearchError("Could not connect to search server. Check your connection.");
+        }
+
+        setSearchResults(list);
+      })
+      .catch((err: any) => {
+        if (!active || err?.name === "AbortError") return;
+        setSearchResults([]);
+        setSearchError(err?.message || "Failed to search");
+      })
+      .finally(() => {
+        if (active && !controller.signal.aborted) setSearchLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [searchQuery, offlineSongs]);
+
+  const handleClearSearch = () => {
+    setSearchQuery("");
+    setSearchResults([]);
+    router.replace("/");
+  };
+
+  // Fetch Homepage Modules (trending, charts, playlists, releases) when online
+  useEffect(() => {
+    if (!isOnline) return;
     setError(null);
     api
       .modules()
       .then(setModules)
       .catch((err) => setError(err.message));
-  }, [reloadTrigger]);
+  }, [reloadTrigger, isOnline]);
 
-  // Fetch Curated Genre Sections
+  // Fetch Curated Genre Sections when online
   useEffect(() => {
+    if (!isOnline) return;
     SECTIONS.forEach((sec) => {
       api
         .searchSongs(sec.q, 1, 15)
@@ -99,10 +196,11 @@ export default function HomePage() {
         })
         .catch(() => {});
     });
-  }, []);
+  }, [isOnline, reloadTrigger]);
 
-  // Fetch Trending language tracks
+  // Fetch Trending language tracks when online
   useEffect(() => {
+    if (!isOnline) return;
     const item = LANGUAGES.find((l) => l.label === activeLang) || LANGUAGES[0];
     api
       .searchSongs(item.q, 1, 18)
@@ -110,7 +208,7 @@ export default function HomePage() {
         if (res?.results) setLangSongs(res.results);
       })
       .catch(() => {});
-  }, [activeLang]);
+  }, [activeLang, isOnline, reloadTrigger]);
 
   // Derive favorite artist from library history & favorites
   const topArtist = useMemo(() => {
@@ -129,7 +227,7 @@ export default function HomePage() {
   }, [library.favorites, library.recently]);
 
   useEffect(() => {
-    if (topArtist) {
+    if (topArtist && isOnline) {
       api
         .searchSongs(topArtist, 1, 12)
         .then((res: any) => {
@@ -137,7 +235,7 @@ export default function HomePage() {
         })
         .catch(() => {});
     }
-  }, [topArtist]);
+  }, [topArtist, isOnline, reloadTrigger]);
 
   // If offline or error, only show full-screen error if we have no offline songs or recent items
   if (error && !modules && !offlineSongs.length && !library.recently.length) {
@@ -155,17 +253,20 @@ export default function HomePage() {
     return <LoadingScreen fullscreen={false} />;
   }
 
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const downloadedSongList = offlineSongs.map((r) => r.song);
   const trendingList = langSongs.length
     ? langSongs
     : ((modules?.trending || []) as any[]).filter((item) => item.type === "song");
-  const quickQueue = downloadedSongList.length
+  const quickQueue = isOffline
     ? downloadedSongList
     : library.recently.length
     ? library.recently
-    : trendingList;
+    : trendingList.length
+    ? trendingList
+    : downloadedSongList;
+  const visibleRecently = isOffline
+    ? library.recently.filter((s) => isDownloaded(s.id))
+    : library.recently;
   const chartsPlaylists = modules ? [...(modules.playlists || []), ...(modules.charts || [])] : [];
 
   const languagesDesc = library.recently.length
@@ -173,27 +274,91 @@ export default function HomePage() {
     : "hindi · english · pop";
 
   return (
-    <div className="pt-2">
-      {/* Offline Alert if network failed but offline content is available */}
-      {error && !modules && (
-        <div className="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-200 text-xs flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-            <span>Offline mode &bull; Playing from saved in-app downloads</span>
+    <div className="pt-2 pb-16 space-y-7">
+      {/* Subtle offline connection indicator with quick link to Downloads */}
+      {isOffline && (
+        <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-200 text-xs flex items-center justify-between gap-3 shadow-lg flex-wrap">
+          <div className="flex items-center gap-2.5">
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+            <span>Offline mode &bull; Cached app shell active</span>
           </div>
-          <button
-            onClick={() => setReloadTrigger((n) => n + 1)}
-            className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-white font-semibold transition shrink-0"
-          >
-            Retry connection
-          </button>
+          <div className="flex items-center gap-2">
+            {downloadedSongList.length > 0 && (
+              <button
+                onClick={() => router.push("/downloads")}
+                className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 font-semibold transition shrink-0"
+              >
+                Downloads ({downloadedSongList.length})
+              </button>
+            )}
+            <button
+              onClick={async () => {
+                const ok = await verifyConnectivity();
+                if (ok) setReloadTrigger((n) => n + 1);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-white font-semibold transition shrink-0"
+            >
+              Retry connection
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Hero Welcome Banner */}
-      <div className="relative rounded-2xl overflow-hidden p-4 sm:p-10 bg-gradient-to-br from-violet-700/50 via-violet-900/25 to-zinc-900/40 border border-white/[.06]">
-        {/* Waveform graphic on right */}
-        <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 sm:w-2/3 flex items-center justify-end gap-[3px] pr-4 sm:pr-6 opacity-50 sm:opacity-70 [mask-image:linear-gradient(to_right,transparent,black_45%)]">
+      {/* ACTIVE SEARCH RESULTS ON HOME SCREEN (Prominently displayed when user searches) */}
+      {searchQuery && (
+        <section className="rounded-3xl bg-[#12121c]/95 border border-white/15 p-4 sm:p-6 shadow-2xl backdrop-blur-2xl animate-fade-in">
+          <div className="flex items-center justify-between flex-wrap gap-3 pb-3.5 border-b border-white/[.08]">
+            <div className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-accent/20 text-accent2 grid place-items-center shadow-md">
+                <Icon name="search" size={20} strokeWidth={2.4} />
+              </span>
+              <div>
+                <h2 className="font-display font-extrabold text-lg sm:text-2xl text-white">
+                  Search Results for “{searchQuery}”
+                </h2>
+                <p className="text-xs text-white/55 mt-0.5">
+                  {searchLoading
+                    ? "Searching song database…"
+                    : `${searchResults.length} matching songs found &bull; Tap to play immediately`}
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={handleClearSearch}
+              className="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-white text-xs font-semibold transition flex items-center gap-1.5 border border-white/10"
+            >
+              <Icon name="close" size={14} strokeWidth={2.6} /> Clear Search
+            </button>
+          </div>
+
+          {searchLoading ? (
+            <div className="py-12 text-center text-white/60 text-sm flex items-center justify-center gap-3 min-h-[140px]">
+              <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin" />
+              Searching for “{searchQuery}”…
+            </div>
+          ) : searchError ? (
+            <div className="py-10 text-center text-rose-300/90 text-sm">
+              {searchError}
+            </div>
+          ) : searchResults.length > 0 ? (
+            <div className="flex flex-col mt-2 divide-y divide-white/[.04]">
+              {searchResults.map((song, i) => (
+                <SongRow key={song.id || i} song={song} index={i} queue={searchResults} />
+              ))}
+            </div>
+          ) : (
+            <div className="py-10 text-center text-white/50 text-sm">
+              No matching songs found for “{searchQuery}”. Check spelling or try another title.
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* DISTINCT HERO GREETING CARD (Clearly framed, elevated, never merged with songs) */}
+      <div className="relative rounded-3xl overflow-hidden p-6 sm:p-10 bg-gradient-to-br from-[#1d1633] via-[#141224] to-[#0c0b16] border border-white/15 shadow-2xl">
+        {/* Waveform graphic on right side */}
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 sm:w-2/3 flex items-center justify-end gap-[3px] pr-4 sm:pr-8 opacity-45 sm:opacity-70 [mask-image:linear-gradient(to_right,transparent,black_40%)]">
           {WAVE_BARS.map((height, i) => (
             <div
               key={i}
@@ -203,30 +368,39 @@ export default function HomePage() {
           ))}
         </div>
 
-        <div className="relative max-w-lg">
-          <h1 className="font-display font-extrabold text-xl sm:text-5xl leading-tight">
+        <div className="relative max-w-lg z-10">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent/20 border border-accent/30 text-accent2 text-xs font-bold mb-3 shadow-inner">
+            <span className="w-2 h-2 rounded-full bg-accent2 animate-ping" />
+            Chill Music Player
+          </div>
+
+          <h1 className="font-display font-extrabold text-2xl sm:text-5xl leading-tight text-white tracking-tight">
             {greeting}, {library.profile.name}
           </h1>
-          <p className="text-white/60 text-xs sm:text-base mt-1 sm:mt-2.5">
-            {downloadedSongList.length > 0
-              ? `${downloadedSongList.length} offline songs ready to play`
-              : `Your mix of ${languagesDesc} is ready`}
+
+          <p className="text-white/65 text-xs sm:text-base mt-1.5 sm:mt-2.5">
+            {isOffline
+              ? downloadedSongList.length > 0
+                ? `${downloadedSongList.length} offline songs ready to play anytime`
+                : "You’re offline • Connect to the internet to stream music"
+              : `Your personalized mix of ${languagesDesc} is ready`}
           </p>
 
-          <div className="flex flex-wrap gap-2 sm:gap-3 mt-3 sm:mt-6">
+          <div className="flex flex-wrap gap-2.5 sm:gap-3.5 mt-4 sm:mt-7">
             <button
               onClick={() => quickQueue.length && player.playList(quickQueue, 0)}
-              className="accent-bg text-white font-bold text-sm sm:text-base px-4 sm:px-6 py-2 sm:py-3 rounded-full flex items-center gap-2 hover:scale-105 transition shadow-lg shadow-accent/30"
+              disabled={isOffline && downloadedSongList.length === 0}
+              className="accent-bg text-white font-bold text-sm sm:text-base px-5 sm:px-7 py-2.5 sm:py-3.5 rounded-full flex items-center gap-2 hover:scale-105 active:scale-95 transition shadow-xl shadow-accent/40 disabled:opacity-40"
             >
-              <Icon name="play" size={16} fill="currentColor" />
-              <span>{downloadedSongList.length > 0 ? "Play Offline Songs" : "Start Listening"}</span>
+              <Icon name="play" size={17} fill="currentColor" />
+              <span>{isOffline ? "Play Offline Songs" : "Start Listening"}</span>
             </button>
-            {trendingList.length > 0 && (
+            {isOnline && trendingList.length > 0 && (
               <button
                 onClick={() => trendingList.length && player.playList(trendingList, 0)}
-                className="bg-white/10 hover:bg-white/20 font-bold text-sm sm:text-base px-4 sm:px-6 py-2 sm:py-3 rounded-full flex items-center gap-2 transition border border-white/10"
+                className="bg-white/10 hover:bg-white/20 active:scale-95 font-bold text-sm sm:text-base px-4 sm:px-6 py-2.5 sm:py-3.5 rounded-full flex items-center gap-2 transition border border-white/15"
               >
-                <Icon name="trendup" size={16} />
+                <Icon name="trendup" size={17} />
                 <span>Explore Trending</span>
               </button>
             )}
@@ -234,36 +408,14 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* Offline Saved Songs Shelf */}
-      {downloadedSongList.length > 0 && (
-        <section className="mt-8">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-display font-bold text-xl sm:text-2xl flex items-center gap-2.5 text-white">
-              <span className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 grid place-items-center">
-                <Icon name="check" size={15} strokeWidth={2.8} />
-              </span>
-              Offline Downloads ({downloadedSongList.length})
-            </h2>
-            <button
-              onClick={() => player.playList(downloadedSongList, 0)}
-              className="text-xs font-bold text-accent2 hover:text-white transition flex items-center gap-1.5 bg-white/[.06] hover:bg-white/[.12] px-3 py-1.5 rounded-full"
-            >
-              <Icon name="play" size={12} fill="currentColor" /> Play All
-            </button>
-          </div>
-          <div className="flex flex-col">
-            {downloadedSongList.slice(0, 8).map((song, i) => (
-              <SongRow key={song.id || i} song={song} index={i} queue={downloadedSongList} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Trending Now */}
-      <section className="mt-8">
-        <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
-          <h2 className="font-display font-bold text-2xl flex items-center gap-2.5">
-            <Icon name="flame" size={20} className="text-accent2" />
+      {/* ONLINE MODE ONLY: Trending Now Card */}
+      {isOnline && (
+      <section className="rounded-3xl bg-[#11111a]/85 border border-white/10 p-4 sm:p-6 shadow-xl backdrop-blur-md">
+        <div className="flex items-center justify-between flex-wrap gap-3 pb-3.5 border-b border-white/[.08] mb-3">
+          <h2 className="font-display font-bold text-lg sm:text-2xl flex items-center gap-2.5 text-white">
+            <span className="w-8 h-8 rounded-xl bg-orange-500/20 text-orange-400 grid place-items-center shadow">
+              <Icon name="flame" size={18} />
+            </span>
             Trending Now
           </h2>
           <div className="flex gap-2 flex-wrap">
@@ -271,10 +423,10 @@ export default function HomePage() {
               <button
                 key={lang.label}
                 onClick={() => setActiveLang(lang.label)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition active:scale-95 ${
                   activeLang === lang.label
-                    ? "accent-bg text-white"
-                    : "bg-white/[.06] text-white/60 hover:bg-white/[.12]"
+                    ? "accent-bg text-white shadow-md shadow-accent/25"
+                    : "bg-white/[.06] text-white/70 hover:bg-white/[.12]"
                 }`}
               >
                 {lang.label}
@@ -284,80 +436,101 @@ export default function HomePage() {
         </div>
 
         {trendingList.length > 0 ? (
-          <div className="flex flex-col">
+          <div className="flex flex-col divide-y divide-white/[.04]">
             {trendingList.slice(0, 10).map((song, i) => (
               <SongRow key={song.id || i} song={song} index={i} queue={trendingList} />
             ))}
           </div>
         ) : (
-          <div className="h-40 flex items-center justify-center text-white/40 animate-pulse text-sm">
+          <div className="h-36 flex items-center justify-center text-white/40 animate-pulse text-sm">
             Loading trending tracks…
           </div>
         )}
       </section>
-
-      {/* Category Filter Pills */}
-      <div className="mt-9">
-        <div className="flex flex-wrap gap-2.5">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat.label}
-              onClick={() => {
-                setActiveCategory(cat.label);
-                if (!cat.query) {
-                  setCategorySongs([]);
-                  return;
-                }
-                api
-                  .searchSongs(cat.query, 1, 20)
-                  .then((res: any) => {
-                    if (res?.results) setCategorySongs(res.results);
-                  })
-                  .catch(() => {});
-              }}
-              className={`px-4 py-2 rounded-full text-sm font-semibold transition ${
-                activeCategory === cat.label
-                  ? "accent-bg text-white shadow-md shadow-accent/20"
-                  : "bg-white/[.06] text-white/70 hover:bg-white/[.12]"
-              }`}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Selected Category Songs (if not All Music) */}
-      {activeCategory !== "All Music" && (
-        <section className="mt-8">
-          <h2 className="font-display font-bold text-2xl mb-4">{activeCategory}</h2>
-          {categorySongs.length > 0 ? (
-            <div className="flex flex-col">
-              {categorySongs.map((song, i) => (
-                <SongRow key={song.id || i} song={song} index={i} queue={categorySongs} />
-              ))}
-            </div>
-          ) : (
-            <div className="h-32 flex items-center justify-center text-white/40 animate-pulse">
-              Loading {activeCategory}…
-            </div>
-          )}
-        </section>
       )}
 
-      {/* Recently Played */}
-      {library.recently.length > 0 && (
-        <section className="mt-9">
-          <h2 className="font-display font-bold text-2xl mb-4">Recently played</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {library.recently.slice(0, 6).map((song, i) => {
+      {/* ONLINE MODE ONLY: Category Filter Pills & Songs Card */}
+      {isOnline && (
+      <section className="rounded-3xl bg-[#11111a]/85 border border-white/10 p-4 sm:p-6 shadow-xl backdrop-blur-md">
+        <div className="pb-3 border-b border-white/[.08] mb-4">
+          <h2 className="font-display font-bold text-lg sm:text-2xl text-white mb-3">
+            Explore Genres & Moods
+          </h2>
+          <div className="flex flex-wrap gap-2 sm:gap-2.5">
+            {CATEGORIES.map((cat) => (
+              <button
+                key={cat.label}
+                onClick={() => {
+                  setActiveCategory(cat.label);
+                  if (!cat.query) {
+                    setCategorySongs([]);
+                    return;
+                  }
+                  api
+                    .searchSongs(cat.query, 1, 20)
+                    .then((res: any) => {
+                      if (res?.results) setCategorySongs(res.results);
+                    })
+                    .catch(() => {});
+                }}
+                className={`px-3.5 sm:px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition active:scale-95 ${
+                  activeCategory === cat.label
+                    ? "accent-bg text-white shadow-md shadow-accent/30"
+                    : "bg-white/[.06] text-white/70 hover:bg-white/[.12]"
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {activeCategory !== "All Music" && (
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-display font-bold text-lg text-accent2">{activeCategory} Songs</h3>
+              {categorySongs.length > 0 && (
+                <button
+                  onClick={() => player.playList(categorySongs, 0)}
+                  className="text-xs font-bold text-white/70 hover:text-white bg-white/10 px-3 py-1.5 rounded-full"
+                >
+                  Play All
+                </button>
+              )}
+            </div>
+            {categorySongs.length > 0 ? (
+              <div className="flex flex-col divide-y divide-white/[.04]">
+                {categorySongs.map((song, i) => (
+                  <SongRow key={song.id || i} song={song} index={i} queue={categorySongs} />
+                ))}
+              </div>
+            ) : (
+              <div className="h-32 flex items-center justify-center text-white/40 animate-pulse text-sm">
+                Loading {activeCategory}…
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+      )}
+
+      {/* DISTINCT SECTION 4: Recently Played Card */}
+      {visibleRecently.length > 0 && (
+        <section className="rounded-3xl bg-[#11111a]/85 border border-white/10 p-4 sm:p-6 shadow-xl backdrop-blur-md">
+          <div className="pb-3 border-b border-white/[.08] mb-4">
+            <h2 className="font-display font-bold text-lg sm:text-2xl text-white">
+              Recently Played
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {visibleRecently.slice(0, 6).map((song, i) => {
               const isCurrent = player.current?.id === song.id;
               return (
                 <button
                   key={song.id}
-                  onClick={() => player.playList(library.recently, i)}
-                  className={`group flex items-center gap-3 rounded-lg overflow-hidden text-left transition pr-3 ${
-                    isCurrent ? "bg-accent/20" : "bg-white/[.06] hover:bg-white/[.12]"
+                  onClick={() => player.playList(visibleRecently, i)}
+                  className={`group flex items-center gap-3 rounded-xl overflow-hidden text-left transition pr-3 ${
+                    isCurrent ? "bg-accent/25 border border-accent/30" : "bg-white/[.05] hover:bg-white/[.1] border border-white/[.06]"
                   }`}
                 >
                   <img
@@ -370,7 +543,7 @@ export default function HomePage() {
                     <div className={`text-sm font-semibold truncate ${isCurrent ? "text-accent2" : "text-white"}`}>
                       {song.name}
                     </div>
-                    <div className="text-xs text-white/50 truncate">
+                    <div className="text-xs text-white/50 truncate mt-0.5">
                       {song.primaryArtists || song.album?.name}
                     </div>
                   </div>
@@ -392,18 +565,29 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* Curated Sections */}
-      {SECTIONS.map((sec) => {
+      {/* ONLINE MODE ONLY: Curated Sections Cards */}
+      {isOnline &&
+        SECTIONS.map((sec) => {
         const list = sectionData[sec.key];
         if (!list || !list.length) return null;
 
         return (
-          <section key={sec.key} className="mt-9">
-            <h2 className="font-display font-bold text-2xl mb-4 flex items-center gap-2.5">
-              <Icon name={sec.icon} size={20} className="text-accent2" />
-              {sec.title}
-            </h2>
-            <div className="flex flex-col">
+          <section key={sec.key} className="rounded-3xl bg-[#11111a]/85 border border-white/10 p-4 sm:p-6 shadow-xl backdrop-blur-md">
+            <div className="flex items-center justify-between pb-3.5 border-b border-white/[.08] mb-3">
+              <h2 className="font-display font-bold text-lg sm:text-2xl flex items-center gap-2.5 text-white">
+                <span className="w-8 h-8 rounded-xl bg-violet-500/20 text-violet-400 grid place-items-center shadow">
+                  <Icon name={sec.icon} size={18} />
+                </span>
+                {sec.title}
+              </h2>
+              <button
+                onClick={() => player.playList(list, 0)}
+                className="text-xs font-bold text-white/70 hover:text-white bg-white/10 hover:bg-white/20 px-3.5 py-1.5 rounded-full transition"
+              >
+                Play All
+              </button>
+            </div>
+            <div className="flex flex-col divide-y divide-white/[.04]">
               {list.slice(0, 6).map((song, i) => (
                 <SongRow key={song.id || i} song={song} index={i} queue={list} />
               ))}
@@ -412,11 +596,24 @@ export default function HomePage() {
         );
       })}
 
-      {/* Personalized Recommendations */}
-      {topArtist && recommendedSongs.length > 0 && (
-        <section className="mt-9">
-          <h2 className="font-display font-bold text-2xl mb-4">Because you love {topArtist}</h2>
-          <div className="flex flex-col">
+      {/* ONLINE MODE ONLY: Personalized Recommendations Card */}
+      {isOnline && topArtist && recommendedSongs.length > 0 && (
+        <section className="rounded-3xl bg-[#11111a]/85 border border-white/10 p-4 sm:p-6 shadow-xl backdrop-blur-md">
+          <div className="flex items-center justify-between pb-3.5 border-b border-white/[.08] mb-3">
+            <h2 className="font-display font-bold text-lg sm:text-2xl text-white flex items-center gap-2">
+              <span className="w-8 h-8 rounded-xl bg-pink-500/20 text-pink-400 grid place-items-center shadow">
+                <Icon name="heart" size={17} />
+              </span>
+              Because you love {topArtist}
+            </h2>
+            <button
+              onClick={() => player.playList(recommendedSongs, 0)}
+              className="text-xs font-bold text-white/70 hover:text-white bg-white/10 hover:bg-white/20 px-3.5 py-1.5 rounded-full transition"
+            >
+              Play All
+            </button>
+          </div>
+          <div className="flex flex-col divide-y divide-white/[.04]">
             {recommendedSongs.map((song, i) => (
               <SongRow key={song.id || i} song={song} index={i} queue={recommendedSongs} />
             ))}
@@ -424,11 +621,15 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* Charts & Playlists */}
-      {chartsPlaylists.length > 0 && (
-        <section className="mt-9">
-          <h2 className="font-display font-bold text-2xl mb-4">Charts & Playlists</h2>
-          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+      {/* ONLINE MODE ONLY: Charts & Playlists Card */}
+      {isOnline && chartsPlaylists.length > 0 && (
+        <section className="rounded-3xl bg-[#11111a]/85 border border-white/10 p-4 sm:p-6 shadow-xl backdrop-blur-md">
+          <div className="pb-3 border-b border-white/[.08] mb-4">
+            <h2 className="font-display font-bold text-lg sm:text-2xl text-white">
+              Charts & Featured Playlists
+            </h2>
+          </div>
+          <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-1">
             {chartsPlaylists.map((item, idx) => {
               const link = item.type === "album" ? `/album/${item.id}` : `/playlist/${item.id}`;
               const gradientClass = GRADIENT_CARD_COLORS[idx % GRADIENT_CARD_COLORS.length];
@@ -437,17 +638,17 @@ export default function HomePage() {
                 <button
                   key={`${item.type}-${item.id || idx}`}
                   onClick={() => router.push(link)}
-                  className={`flex items-center gap-3 rounded-xl p-2.5 pr-4 min-w-[210px] bg-gradient-to-br ${gradientClass} to-white/[.02] border border-white/[.06] hover:border-white/20 transition`}
+                  className={`flex items-center gap-3.5 rounded-2xl p-3 pr-5 min-w-[220px] bg-gradient-to-br ${gradientClass} to-[#161622] border border-white/10 hover:border-white/25 active:scale-95 transition shadow-lg text-left`}
                 >
                   <img
                     src={getImage(item, "150x150")}
                     alt=""
                     loading="lazy"
-                    className="w-12 h-12 rounded-lg object-cover shrink-0"
+                    className="w-13 h-13 rounded-xl object-cover shrink-0 shadow"
                   />
-                  <div className="min-w-0 text-left">
+                  <div className="min-w-0">
                     <div className="font-semibold text-sm truncate text-white">{item.name}</div>
-                    <div className="text-xs text-white/50 truncate">
+                    <div className="text-xs text-white/55 truncate mt-0.5">
                       {item.subtitle || (item.songCount ? `${item.songCount} songs` : "Playlist")}
                     </div>
                   </div>
@@ -458,13 +659,23 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* New Releases */}
-      {modules?.albums && modules.albums.length > 0 && (
-        <section className="mt-9">
-          <h2 className="font-display font-bold text-2xl mb-4">New Releases</h2>
+      {/* ONLINE MODE ONLY: New Releases Card */}
+      {isOnline && modules?.albums && modules.albums.length > 0 && (
+        <section className="rounded-3xl bg-[#11111a]/85 border border-white/10 p-4 sm:p-6 shadow-xl backdrop-blur-md">
+          <div className="pb-3 border-b border-white/[.08] mb-4">
+            <h2 className="font-display font-bold text-lg sm:text-2xl text-white">New Releases</h2>
+          </div>
           <ItemGrid items={modules.albums} />
         </section>
       )}
     </div>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <Suspense fallback={<LoadingScreen fullscreen={false} />}>
+      <HomeContent />
+    </Suspense>
   );
 }

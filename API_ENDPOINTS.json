@@ -1,0 +1,241 @@
+{
+  "appName": "Chill Music",
+  "upstreamBaseUrl": "https://saaz-next.vercel.app/api",
+  "localProxyBasePath": "/api",
+  "authentication": {
+    "musicCatalog": "none",
+    "userProfileAndLibrary": "local-only (localStorage + IndexedDB)",
+    "listenTogether": "Supabase anonymous public key (Realtime WebSocket)"
+  },
+  "environmentVariables": [
+    {
+      "name": "UPSTREAM_API",
+      "scope": "server",
+      "required": false,
+      "default": "https://saaz-next.vercel.app/api",
+      "purpose": "Upstream music API base URL used by Next.js /api/* proxy routes"
+    },
+    {
+      "name": "NEXT_PUBLIC_API_URL",
+      "scope": "public",
+      "required": false,
+      "default": "https://saaz-next.vercel.app/api",
+      "purpose": "Client-side API base URL for non-localhost/Capacitor environments"
+    },
+    {
+      "name": "NEXT_PUBLIC_SUPABASE_URL",
+      "scope": "public",
+      "required": false,
+      "purpose": "Supabase project URL for Listen Together Realtime channels"
+    },
+    {
+      "name": "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "scope": "public",
+      "required": false,
+      "purpose": "Supabase anonymous public key for Listen Together Realtime channels"
+    }
+  ],
+  "endpoints": [
+    {
+      "name": "Get Home Modules",
+      "category": "discovery",
+      "method": "GET",
+      "localPath": "/api/modules",
+      "upstreamPath": "/modules",
+      "authRequired": false,
+      "queryParams": [
+        { "name": "lang", "type": "string", "required": false }
+      ],
+      "sourceFile": "app/api/modules/route.ts"
+    },
+    {
+      "name": "Global Search",
+      "category": "search",
+      "method": "GET",
+      "localPath": "/api/search",
+      "upstreamPath": "/search",
+      "authRequired": false,
+      "queryParams": [
+        { "name": "q", "type": "string", "required": true }
+      ],
+      "sourceFile": "app/api/search/route.ts"
+    },
+    {
+      "name": "Search Songs",
+      "category": "search",
+      "method": "GET",
+      "localPath": "/api/search/songs",
+      "upstreamPath": "/search/songs",
+      "authRequired": false,
+      "queryParams": [
+        { "name": "q", "type": "string", "required": true },
+        { "name": "page", "type": "number", "required": false, "default": 1 },
+        { "name": "limit", "type": "number", "required": false, "default": 40 }
+      ],
+      "sourceFile": "app/api/search/songs/route.ts"
+    },
+    {
+      "name": "Search Albums",
+      "category": "search",
+      "method": "GET",
+      "localPath": "/api/search/albums",
+      "upstreamPath": "/search/albums",
+      "authRequired": false,
+      "queryParams": [
+        { "name": "q", "type": "string", "required": true },
+        { "name": "page", "type": "number", "required": false, "default": 1 },
+        { "name": "limit", "type": "number", "required": false, "default": 40 }
+      ],
+      "sourceFile": "app/api/search/albums/route.ts"
+    },
+    {
+      "name": "Search Artists",
+      "category": "search",
+      "method": "GET",
+      "localPath": "/api/search/artists",
+      "upstreamPath": "/search/artists",
+      "authRequired": false,
+      "queryParams": [
+        { "name": "q", "type": "string", "required": true },
+        { "name": "page", "type": "number", "required": false, "default": 1 },
+        { "name": "limit", "type": "number", "required": false, "default": 40 }
+      ],
+      "sourceFile": "app/api/search/artists/route.ts"
+    },
+    {
+      "name": "Search Playlists",
+      "category": "search",
+      "method": "GET",
+      "localPath": "/api/search/playlists",
+      "upstreamPath": "/search/playlists",
+      "authRequired": false,
+      "queryParams": [
+        { "name": "q", "type": "string", "required": true },
+        { "name": "page", "type": "number", "required": false, "default": 1 },
+        { "name": "limit", "type": "number", "required": false, "default": 40 }
+      ],
+      "sourceFile": "app/api/search/playlists/route.ts"
+    },
+    {
+      "name": "Get Song Details",
+      "category": "songs",
+      "method": "GET",
+      "localPath": "/api/song/{id}",
+      "upstreamPath": "/song/{id}",
+      "authRequired": false,
+      "pathParams": [
+        { "name": "id", "type": "string", "required": true }
+      ],
+      "sourceFile": "app/api/song/[id]/route.ts"
+    },
+    {
+      "name": "Get Album Details",
+      "category": "albums",
+      "method": "GET",
+      "localPath": "/api/album/{id}",
+      "upstreamPath": "/album/{id}",
+      "authRequired": false,
+      "pathParams": [
+        { "name": "id", "type": "string", "required": true }
+      ],
+      "sourceFile": "app/api/album/[id]/route.ts"
+    },
+    {
+      "name": "Get Playlist Details",
+      "category": "playlists",
+      "method": "GET",
+      "localPath": "/api/playlist/{id}",
+      "upstreamPath": "/playlist/{id}",
+      "authRequired": false,
+      "pathParams": [
+        { "name": "id", "type": "string", "required": true }
+      ],
+      "sourceFile": "app/api/playlist/[id]/route.ts"
+    },
+    {
+      "name": "Get Artist Details",
+      "category": "artists",
+      "method": "GET",
+      "localPath": "/api/artist/{id}",
+      "upstreamPath": "/artist/{id}",
+      "authRequired": false,
+      "pathParams": [
+        { "name": "id", "type": "string", "required": true }
+      ],
+      "sourceFile": "app/api/artist/[id]/route.ts"
+    },
+    {
+      "name": "Get Artist Songs",
+      "category": "artists",
+      "method": "GET",
+      "localPath": "/api/artist/{id}/songs",
+      "upstreamPath": "/artist/{id}/songs",
+      "authRequired": false,
+      "pathParams": [
+        { "name": "id", "type": "string", "required": true }
+      ],
+      "queryParams": [
+        { "name": "page", "type": "number", "required": false, "default": 1 },
+        { "name": "sortBy", "type": "string", "required": false, "default": "popularity" },
+        { "name": "sortOrder", "type": "string", "required": false, "default": "desc" }
+      ],
+      "sourceFile": "app/api/artist/[id]/songs/route.ts"
+    },
+    {
+      "name": "Get Artist Albums",
+      "category": "artists",
+      "method": "GET",
+      "localPath": "/api/artist/{id}/albums",
+      "upstreamPath": "/artist/{id}/albums",
+      "authRequired": false,
+      "pathParams": [
+        { "name": "id", "type": "string", "required": true }
+      ],
+      "queryParams": [
+        { "name": "page", "type": "number", "required": false, "default": 1 }
+      ],
+      "sourceFile": "app/api/artist/[id]/albums/route.ts"
+    },
+    {
+      "name": "Get Song Lyrics",
+      "category": "lyrics",
+      "method": "GET",
+      "localPath": "/api/lyrics/{id}",
+      "upstreamPath": "/lyrics/{id}",
+      "authRequired": false,
+      "pathParams": [
+        { "name": "id", "type": "string", "required": true }
+      ],
+      "sourceFile": "app/api/lyrics/[id]/route.ts"
+    },
+    {
+      "name": "Download Audio Proxy",
+      "category": "downloads",
+      "method": "GET",
+      "localPath": "/api/download",
+      "upstreamPath": null,
+      "authRequired": false,
+      "queryParams": [
+        { "name": "url", "type": "string", "required": true, "allowedHosts": ["saavncdn.com", "jiosaavn.com"] },
+        { "name": "name", "type": "string", "required": false, "default": "song.m4a" }
+      ],
+      "sourceFile": "app/api/download/route.ts"
+    }
+  ],
+  "externalServices": [
+    {
+      "name": "DiceBear Avatars",
+      "method": "GET",
+      "url": "https://api.dicebear.com/7.x/thumbs/svg?seed={seed}",
+      "authRequired": false,
+      "sourceFile": "context/LibraryContext.tsx"
+    },
+    {
+      "name": "Supabase Realtime (Listen Together)",
+      "protocol": "WebSocket",
+      "channelPattern": "chill:{roomCode}[:{passwordHash}]",
+      "authRequired": "Supabase anonymous public key",
+      "sourceFile": "lib/supabase.ts, context/RoomContext.tsx"
+    }
+  ]
+}

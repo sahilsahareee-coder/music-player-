@@ -1,4 +1,5 @@
 import { DEFAULT_MODULES } from "./defaultMusic";
+import { saveCachedEntity, getCachedEntity, OfflineEntityType } from "./offlineStorage";
 
 export interface ImageQuality {
   quality: string;
@@ -117,7 +118,13 @@ async function nativeHttp(targetUrl: string): Promise<any> {
   return null;
 }
 
-async function req(endpoint: string, params?: Record<string, any>) {
+async function req(endpoint: string, params?: Record<string, any>, externalSignal?: AbortSignal) {
+  if (externalSignal?.aborted) {
+    const abortErr = new Error("Aborted");
+    abortErr.name = "AbortError";
+    throw abortErr;
+  }
+
   const base = getApiBase();
   const url = new URL(base + endpoint);
   if (params) {
@@ -131,6 +138,11 @@ async function req(endpoint: string, params?: Record<string, any>) {
   // 1. Try native Capacitor HTTP on Android (completely bypasses browser CORS)
   try {
     const nativeRes = await nativeHttp(url.toString());
+    if (externalSignal?.aborted) {
+      const abortErr = new Error("Aborted");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
     if (nativeRes) {
       if (nativeRes.success !== false && nativeRes.data) {
         if (endpoint === "/modules" && typeof window !== "undefined") {
@@ -141,13 +153,22 @@ async function req(endpoint: string, params?: Record<string, any>) {
         return nativeRes.data;
       }
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.name === "AbortError") throw err;
     console.warn("Native HTTP failed, trying standard fetch:", err);
   }
 
   // 2. Standard fetch fallback
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  let timedOut = false;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 8000);
 
   try {
     const res = await fetch(url.toString(), {
@@ -157,6 +178,7 @@ async function req(endpoint: string, params?: Record<string, any>) {
       },
     });
     clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
 
     const json = await res.json().catch(() => ({}));
     if (!res.ok || json.success === false) {
@@ -172,6 +194,13 @@ async function req(endpoint: string, params?: Record<string, any>) {
     return json.data;
   } catch (err: any) {
     clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+
+    if (externalSignal?.aborted && !timedOut) {
+      const abortErr = new Error("Aborted");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
 
     // If offline or request failed on modules, return cached or embedded DEFAULT_MODULES
     if (endpoint === "/modules") {
@@ -186,7 +215,33 @@ async function req(endpoint: string, params?: Record<string, any>) {
       return DEFAULT_MODULES;
     }
 
-    throw new Error(err.name === "AbortError" ? "Network timeout" : err.message || "Request failed");
+    throw new Error(timedOut ? "Network timeout" : err.message || "Request failed");
+  }
+}
+
+async function reqWithEntityCache<T>(
+  cacheKey: string,
+  entityType: OfflineEntityType,
+  endpoint: string,
+  params?: Record<string, any>,
+  signal?: AbortSignal
+): Promise<T> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    const cached = await getCachedEntity<T>(cacheKey);
+    if (cached) return cached;
+  }
+
+  try {
+    const data = await req(endpoint, params, signal);
+    if (data) {
+      saveCachedEntity(cacheKey, entityType, data);
+    }
+    return data;
+  } catch (err: any) {
+    if (err?.name === "AbortError") throw err;
+    const cached = await getCachedEntity<T>(cacheKey);
+    if (cached) return cached;
+    throw err;
   }
 }
 
@@ -200,15 +255,30 @@ export const api = {
     } catch {}
     return DEFAULT_MODULES;
   },
-  search: (q: string) => req("/search", { q }),
-  searchSongs: (q: string, page = 1, limit = 40) => req("/search/songs", { q, page, limit }),
-  searchAlbums: (q: string, page = 1, limit = 40) => req("/search/albums", { q, page, limit }),
-  searchArtists: (q: string, page = 1, limit = 40) => req("/search/artists", { q, page, limit }),
-  searchPlaylists: (q: string, page = 1, limit = 40) => req("/search/playlists", { q, page, limit }),
+  search: (q: string, signal?: AbortSignal) => req("/search", { q }, signal),
+  searchSongs: (q: string, page = 1, limit = 40, signal?: AbortSignal) =>
+    req("/search/songs", { q, page, limit }, signal),
+  searchAlbums: (q: string, page = 1, limit = 40, signal?: AbortSignal) =>
+    req("/search/albums", { q, page, limit }, signal),
+  searchArtists: (q: string, page = 1, limit = 40, signal?: AbortSignal) =>
+    req("/search/artists", { q, page, limit }, signal),
+  searchPlaylists: (q: string, page = 1, limit = 40, signal?: AbortSignal) =>
+    req("/search/playlists", { q, page, limit }, signal),
   song: (id: string) => req(`/song/${id}`),
-  album: (id: string) => req(`/album/${id}`),
-  playlist: (id: string) => req(`/playlist/${id}`),
-  artist: (id: string) => req(`/artist/${id}`),
+  album: (id: string) => reqWithEntityCache(`album:${id}`, "album", `/album/${id}`),
+  playlist: (id: string) => reqWithEntityCache(`playlist:${id}`, "playlist", `/playlist/${id}`),
+  artist: (id: string, signal?: AbortSignal) =>
+    reqWithEntityCache(`artist:${id}`, "artist", `/artist/${id}`, undefined, signal),
+  artistSongs: (id: string, page = 1, sortBy = "popularity", sortOrder = "desc", signal?: AbortSignal) =>
+    reqWithEntityCache(
+      `artist_songs:${id}:${page}:${sortBy}:${sortOrder}`,
+      "artist_songs",
+      `/artist/${id}/songs`,
+      { page, sortBy, sortOrder },
+      signal
+    ),
+  artistAlbums: (id: string, page = 1, signal?: AbortSignal) =>
+    reqWithEntityCache(`artist_albums:${id}:${page}`, "artist_albums", `/artist/${id}/albums`, { page }, signal),
   lyrics: (id: string) => req(`/lyrics/${id}`),
 };
 

@@ -72,14 +72,22 @@ export const PlayerBar: React.FC = () => {
   return (
     <>
       {/* Desktop / Mobile Bottom Player Bar */}
-      <footer className="fixed md:static bottom-14 md:bottom-0 inset-x-0 z-20 bg-[#0c0c12]/95 backdrop-blur-xl border-t border-white/[.08] px-3 sm:px-6 py-2.5 sm:py-3 text-white">
+      <footer className="fixed md:static bottom-14 md:bottom-0 inset-x-0 z-30 bg-[#0c0c12]/95 backdrop-blur-xl border-t border-white/[.08] px-3 sm:px-6 py-2 sm:py-3 text-white">
+        {/* Mobile top mini-progress bar */}
+        <div className="md:hidden absolute top-0 inset-x-0 h-[2px] bg-white/10 overflow-hidden">
+          <div
+            className="h-full accent-bg transition-all duration-200"
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
+
         <div className="max-w-[1700px] mx-auto flex items-center justify-between gap-3 sm:gap-6">
           {/* Left: Song Details */}
           <div
             onClick={() => setExpanded(true)}
             className="flex items-center gap-3 min-w-0 flex-1 md:flex-initial md:w-72 cursor-pointer md:cursor-default"
           >
-            <div className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 shadow-md bg-white/5">
+            <div className="relative w-11 h-11 sm:w-12 sm:h-12 rounded-lg overflow-hidden shrink-0 shadow-md bg-white/5">
               <img
                 src={getImage(song, "150x150")}
                 alt=""
@@ -124,8 +132,8 @@ export const PlayerBar: React.FC = () => {
           </div>
 
           {/* Center: Playback Controls & Progress Bar */}
-          <div className="flex flex-col items-center flex-1 max-w-xl">
-            <div className="flex items-center gap-3 sm:gap-5 mb-1">
+          <div className="flex flex-col items-center shrink-0 md:flex-1 md:max-w-xl">
+            <div className="flex items-center gap-2 sm:gap-5 mb-1">
               <button
                 onClick={player.toggleShuffle}
                 className={`hidden sm:grid place-items-center w-7 h-7 rounded-full transition ${
@@ -138,7 +146,7 @@ export const PlayerBar: React.FC = () => {
 
               <button
                 onClick={player.prev}
-                className="text-white/70 hover:text-white transition active:scale-95 p-1"
+                className="w-9 h-9 grid place-items-center text-white/70 hover:text-white transition active:scale-95 rounded-full hover:bg-white/[.06]"
                 title="Previous"
               >
                 <Icon name="prev" size={19} fill="currentColor" />
@@ -146,19 +154,23 @@ export const PlayerBar: React.FC = () => {
 
               <button
                 onClick={player.togglePlay}
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full accent-bg text-white grid place-items-center hover:scale-105 active:scale-95 transition shadow-lg shadow-accent/30"
-                title={player.playing ? "Pause" : "Play"}
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-full accent-bg text-white grid place-items-center hover:scale-105 active:scale-95 transition shadow-lg shadow-accent/30"
+                title={player.buffering ? "Buffering…" : player.playing ? "Pause" : "Play"}
               >
-                <Icon
-                  name={player.playing ? "pause" : "play"}
-                  size={18}
-                  fill="currentColor"
-                />
+                {player.buffering ? (
+                  <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <Icon
+                    name={player.playing ? "pause" : "play"}
+                    size={19}
+                    fill="currentColor"
+                  />
+                )}
               </button>
 
               <button
                 onClick={player.next}
-                className="text-white/70 hover:text-white transition active:scale-95 p-1"
+                className="w-9 h-9 grid place-items-center text-white/70 hover:text-white transition active:scale-95 rounded-full hover:bg-white/[.06]"
                 title="Next"
               >
                 <Icon name="nextt" size={19} fill="currentColor" />
@@ -277,9 +289,10 @@ export const PlayerBar: React.FC = () => {
             <div className="flex items-center gap-2 group ml-1">
               <button
                 onClick={() => player.setVolume(player.volume === 0 ? 1 : 0)}
-                className="text-white/50 group-hover:text-white transition"
+                className="text-white/50 group-hover:text-white transition p-1"
+                title={player.volume === 0 ? "Unmute" : "Mute"}
               >
-                <Icon name="vol" size={17} />
+                <Icon name={player.volume === 0 ? "mute" : "vol"} size={17} />
               </button>
               <div className="relative w-16 flex items-center">
                 <div className="h-1 w-full bg-white/10 rounded-full overflow-hidden">
@@ -305,7 +318,7 @@ export const PlayerBar: React.FC = () => {
 
       {/* Expanded Mobile Player Modal */}
       {expanded && (
-        <div className="fixed inset-0 z-[110] bg-gradient-to-b from-[#1b152b] via-[#0d0c14] to-[#08080c] flex flex-col p-6 text-white md:hidden animate-slide-up">
+        <div className="fixed inset-0 z-[110] bg-gradient-to-b from-[#1b152b] via-[#0d0c14] to-[#08080c] flex flex-col p-4 sm:p-6 pt-safe pb-safe overflow-y-auto text-white md:hidden animate-slide-up">
           <div className="flex items-center justify-between mb-4">
             <button
               onClick={() => setExpanded(false)}
@@ -328,8 +341,8 @@ export const PlayerBar: React.FC = () => {
           </div>
 
           {/* Large Artwork */}
-          <div className="flex-1 grid place-items-center my-4">
-            <div className="relative w-full max-w-[320px] aspect-square rounded-3xl overflow-hidden shadow-2xl shadow-black/80">
+          <div className="flex-1 grid place-items-center my-3 sm:my-4">
+            <div className="relative w-full max-w-[min(320px,65vw)] aspect-square rounded-3xl overflow-hidden shadow-2xl shadow-black/80">
               <img
                 src={getImage(song, "500x500")}
                 alt=""
@@ -399,12 +412,17 @@ export const PlayerBar: React.FC = () => {
             <button
               onClick={player.togglePlay}
               className="w-16 h-16 rounded-full accent-bg text-white grid place-items-center shadow-xl shadow-accent/40 active:scale-95 transition"
+              title={player.buffering ? "Buffering…" : player.playing ? "Pause" : "Play"}
             >
-              <Icon
-                name={player.playing ? "pause" : "play"}
-                size={26}
-                fill="currentColor"
-              />
+              {player.buffering ? (
+                <span className="w-6 h-6 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+              ) : (
+                <Icon
+                  name={player.playing ? "pause" : "play"}
+                  size={26}
+                  fill="currentColor"
+                />
+              )}
             </button>
 
             <button onClick={player.next} className="p-2 text-white">

@@ -214,14 +214,23 @@ export const DownloadProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return;
       }
       console.error("Offline download error:", err);
+      const isQuota =
+        err?.name === "QuotaExceededError" ||
+        /quota|storage/i.test(err?.message || "");
+      const errMsg = isQuota
+        ? "Device storage full. Remove some offline songs to free space."
+        : err.message || "Download failed";
       setDownloads((prev) =>
         prev.map((d) =>
           d.id === id
-            ? { ...d, status: "error", error: err.message || "Download failed" }
+            ? { ...d, status: "error", error: errMsg }
             : d
         )
       );
-      showToast(`Failed to download “${song.name}”`, "error");
+      showToast(
+        isQuota ? "Device storage full — remove some downloads" : `Failed to download “${song.name}”`,
+        "error"
+      );
     } finally {
       activeAbortsRef.current.delete(id);
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Icon from "@/lib/icons";
 
@@ -13,12 +13,8 @@ interface ErrorStateProps {
   compact?: boolean;
 }
 
-const isNetworkError = (msg = "") => {
-  return (
-    /network|fetch|failed to fetch|load|timeout|offline|connection/i.test(msg) ||
-    (typeof navigator !== "undefined" && !navigator.onLine)
-  );
-};
+const isNetworkMessage = (msg = "") =>
+  /network|fetch|failed to fetch|load|timeout|offline|connection/i.test(msg);
 
 export const ErrorState: React.FC<ErrorStateProps> = ({
   title,
@@ -28,7 +24,13 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
   showHome = true,
   compact = false,
 }) => {
-  const isNet = isNetworkError(message);
+  const [browserOffline, setBrowserOffline] = useState(false);
+
+  useEffect(() => {
+    setBrowserOffline(typeof navigator !== "undefined" && !navigator.onLine);
+  }, []);
+
+  const isNet = isNetworkMessage(message) || browserOffline;
   const displayMsg =
     message && !isNet
       ? message

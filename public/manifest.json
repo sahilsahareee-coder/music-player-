@@ -1,16 +1,27 @@
 {
+  "id": "/",
   "name": "Chill Music",
   "short_name": "Chill Music",
-  "description": "Stream millions of songs free.",
+  "description": "Stream millions of songs free — online and offline.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait-primary",
   "background_color": "#08080c",
   "theme_color": "#8b5cf6",
+  "categories": ["music", "entertainment"],
   "icons": [
     {
       "src": "/icon.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/apple-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

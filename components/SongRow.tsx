@@ -1,10 +1,13 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { Song, getImage, getAudioUrl, formatTime } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import { Song, api, getImage, getAudioUrl, formatTime } from "@/lib/api";
+import { extractArtistLinks, extractArray, normalizeArtist } from "@/lib/search";
 import { usePlayer } from "@/context/PlayerContext";
 import { useLibrary } from "@/context/LibraryContext";
 import { useDownload } from "@/context/DownloadContext";
+import { useNetworkStatus } from "@/lib/useNetworkStatus";
 import Icon from "@/lib/icons";
 import AddToPlaylistModal from "./AddToPlaylistModal";
 
@@ -16,20 +19,45 @@ interface SongRowProps {
 }
 
 export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }) => {
+  const router = useRouter();
   const player = usePlayer();
   const library = useLibrary();
   const { startDownload, isDownloading, getDownload, isDownloaded, deleteOffline } = useDownload();
+  const { isOffline } = useNetworkStatus();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const isCurrent = player.current?.id === song.id;
-  const isPlayable = !!getAudioUrl(song);
-  const isFavorite = library.isFav(song.id);
   const downloading = isDownloading(song.id);
   const downloaded = isDownloaded(song.id);
+  const isFavorite = library.isFav(song.id);
+  const isPlayable = downloaded || (!isOffline && (!!getAudioUrl(song) || !!song.id));
   const downloadItem = getDownload(song.id);
+  const artistLinks = extractArtistLinks(song);
+
+  const handleArtistClick = async (
+    e: React.MouseEvent,
+    artist: { id?: string; name: string }
+  ) => {
+    e.stopPropagation();
+    if (artist.id) {
+      router.push(`/artist/${artist.id}`);
+      return;
+    }
+    try {
+      const res = await api.searchArtists(artist.name, 1, 1);
+      const first = extractArray(res).map(normalizeArtist).find(Boolean);
+      if (first?.id) {
+        router.push(`/artist/${first.id}`);
+      } else {
+        router.push(`/search?q=${encodeURIComponent(artist.name)}`);
+      }
+    } catch {
+      router.push(`/search?q=${encodeURIComponent(artist.name)}`);
+    }
+  };
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -121,7 +149,22 @@ export const SongRow: React.FC<SongRowProps> = ({ song, index, queue, onRemove }
           </div>
           <div className="text-xs text-white/50 truncate flex items-center gap-1.5">
             <span className="truncate">
-              {song.primaryArtists || song.album?.name || "Single"}
+              {artistLinks.length > 0 ? (
+                artistLinks.map((a, idx) => (
+                  <React.Fragment key={`${a.id || a.name}-${idx}`}>
+                    {idx > 0 && ", "}
+                    <button
+                      type="button"
+                      onClick={(e) => handleArtistClick(e, a)}
+                      className="hover:text-white hover:underline transition text-left"
+                    >
+                      {a.name}
+                    </button>
+                  </React.Fragment>
+                ))
+              ) : (
+                song.album?.name || "Single"
+              )}
             </span>
             {downloaded && (
               <span className="shrink-0 text-[10px] text-emerald-400 font-bold bg-emerald-500/15 px-1 rounded flex items-center gap-0.5">
