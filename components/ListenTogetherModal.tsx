@@ -492,9 +492,12 @@ export const ListenTogetherModal: React.FC<ListenTogetherModalProps> = ({
                     { id: "playlists", label: `Playlists (${room.sharedPlaylists.length})` },
                     { id: "people", label: `Participants (${room.count})` },
                     ...(room.isHost && room.roomMode === "local"
-                      ? [{ id: "settings", label: "Host Controls" }]
+                      ? [{ id: "settings" as const, label: "Host Controls" }]
                       : []),
-                  ] as const
+                  ] satisfies Array<{
+                    id: "queue" | "playlists" | "people" | "settings";
+                    label: string;
+                  }>
                 ).map((t) => (
                   <button
                     key={t.id}
