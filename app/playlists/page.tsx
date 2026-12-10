@@ -32,7 +32,7 @@ export default function PlaylistsPage() {
     try {
       const text = await file.text();
       const res = parseAndValidatePlaylistJson(text);
-      if (!res.valid) {
+      if ("error" in res) {
         setImportError(res.error);
         return;
       }
