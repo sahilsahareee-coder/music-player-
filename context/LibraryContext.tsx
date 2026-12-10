@@ -27,9 +27,12 @@ export interface CustomPlaylist {
   songs: Song[];
 }
 
+export type ThemeMode = "light" | "dark" | "system";
+
 export interface UserSettings {
   quality: "12kbps" | "48kbps" | "96kbps" | "160kbps" | "320kbps";
   accent: string;
+  theme: ThemeMode;
   autoplay: boolean;
   eq: {
     gains: number[];
@@ -61,6 +64,7 @@ const DEFAULT_DATA: LibraryData = {
   settings: {
     quality: "320kbps",
     accent: "#8B5CF6",
+    theme: "dark",
     autoplay: true,
     eq: {
       gains: [0, 0, 0, 0, 0],
@@ -72,6 +76,7 @@ const DEFAULT_DATA: LibraryData = {
 interface LibraryContextValue extends LibraryData {
   ready: boolean;
   avatar: string;
+  resolvedTheme: "light" | "dark";
   setProfileName: (name: string) => void;
   shuffleAvatar: () => void;
   completeOnboarding: (name?: string) => void;
@@ -79,6 +84,7 @@ interface LibraryContextValue extends LibraryData {
   toggleFav: (song: Song) => void;
   pushRecent: (song: Song) => void;
   createPlaylist: (name: string) => string;
+  importPlaylist: (name: string, songs: Song[]) => string;
   deletePlaylist: (id: string) => void;
   addToPlaylist: (playlistId: string, song: Song) => void;
   removeFromPlaylist: (playlistId: string, songId: string) => void;
@@ -97,17 +103,28 @@ export const useLibrary = () => {
 export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [data, setData] = useState<LibraryData>(DEFAULT_DATA);
   const [ready, setReady] = useState(false);
+  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("dark");
 
   useEffect(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+      const savedTheme = localStorage.getItem("chill:theme") as ThemeMode | null;
+      const validSavedTheme =
+        savedTheme === "light" || savedTheme === "dark" || savedTheme === "system"
+          ? savedTheme
+          : undefined;
+
       if (stored) {
         const parsed = JSON.parse(stored);
         setData((prev) => ({
           ...prev,
           ...parsed,
           profile: { ...prev.profile, ...parsed.profile },
-          settings: { ...prev.settings, ...parsed.settings },
+          settings: {
+            ...prev.settings,
+            ...parsed.settings,
+            theme: parsed?.settings?.theme || validSavedTheme || "dark",
+          },
         }));
       } else {
         setData((prev) => ({
@@ -115,6 +132,10 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
           profile: {
             name: generateRandomName(),
             seed: Math.random().toString(36).slice(2, 8),
+          },
+          settings: {
+            ...prev.settings,
+            theme: validSavedTheme || "dark",
           },
         }));
       }
@@ -139,6 +160,31 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       document.documentElement.style.setProperty("--accent", data.settings.accent);
     }
   }, [data.settings.accent]);
+
+  // Apply light/dark/system theme and persist chill:theme for zero-flash hydration
+  useEffect(() => {
+    if (!ready || typeof window === "undefined") return;
+    const mode: ThemeMode = data.settings.theme || "dark";
+    try {
+      localStorage.setItem("chill:theme", mode);
+    } catch {}
+
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const apply = () => {
+      const nextResolved: "light" | "dark" =
+        mode === "system" ? (mq.matches ? "light" : "dark") : mode;
+      setResolvedTheme(nextResolved);
+      document.documentElement.setAttribute("data-theme", nextResolved);
+      document.documentElement.classList.toggle("light", nextResolved === "light");
+      document.documentElement.classList.toggle("dark", nextResolved === "dark");
+    };
+
+    apply();
+    if (mode === "system") {
+      mq.addEventListener("change", apply);
+      return () => mq.removeEventListener("change", apply);
+    }
+  }, [ready, data.settings.theme]);
 
   const setProfileName = useCallback((name: string) => {
     setData((prev) => ({
@@ -198,6 +244,23 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return id;
   }, []);
 
+  const importPlaylist = useCallback((name: string, songs: Song[]) => {
+    const id = `pl_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const deduped: Song[] = [];
+    const seen = new Set<string>();
+    for (const s of songs) {
+      if (s?.id && !seen.has(s.id)) {
+        seen.add(s.id);
+        deduped.push(s);
+      }
+    }
+    setData((prev) => ({
+      ...prev,
+      playlists: [{ id, name, songs: deduped }, ...prev.playlists],
+    }));
+    return id;
+  }, []);
+
   const deletePlaylist = useCallback((id: string) => {
     setData((prev) => ({
       ...prev,
@@ -247,6 +310,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ...data,
         ready,
         avatar,
+        resolvedTheme,
         setProfileName,
         shuffleAvatar,
         completeOnboarding,
@@ -254,6 +318,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         toggleFav,
         pushRecent,
         createPlaylist,
+        importPlaylist,
         deletePlaylist,
         addToPlaylist,
         removeFromPlaylist,

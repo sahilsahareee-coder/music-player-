@@ -510,7 +510,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                           {highlightMatch(song.primaryArtists || song.album?.name || "Single")}
                         </div>
                       </div>
-                      <div className="w-8 h-8 rounded-full bg-accent/20 hover:bg-accent text-accent2 hover:text-white grid place-items-center shrink-0 transition">
+                      <div className="w-8 h-8 rounded-full accent-bg text-white grid place-items-center shrink-0 transition opacity-85 group-hover:opacity-100">
                         <Icon name="play" size={13} fill="currentColor" />
                       </div>
                     </div>

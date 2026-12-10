@@ -38,6 +38,14 @@ const ICON_PATHS: Record<string, string | string[]> = {
   download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
   expand: "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7",
   compress: "M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7",
+  sun: "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42",
+  moon: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z",
+  monitor: "M2 4h20v12H2zM8 20h8M12 16v4",
+  lock: "M5 11h14v10H5zM7 11V7a5 5 0 0 1 10 0v4",
+  unlock: "M5 11h14v10H5zM7 11V7a5 5 0 0 1 9.9-1",
+  users: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 7a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
+  crown: "M2 17l3-9 5 4 2-6 2 6 5-4 3 9zM4 20h16",
+  qr: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2",
 };
 
 interface IconProps {

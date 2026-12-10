@@ -64,6 +64,7 @@ export const PlayerBar: React.FC = () => {
   if (!song) return null;
 
   const isFav = library.isFav(song.id);
+  const isLight = library.resolvedTheme === "light";
   const downloading = isDownloading(song.id);
   const downloaded = isDownloaded(song.id);
   const downloadItem = getDownload(song.id);
@@ -72,9 +73,24 @@ export const PlayerBar: React.FC = () => {
   return (
     <>
       {/* Desktop / Mobile Bottom Player Bar */}
+      {player.autoplayBlocked && (
+        <div className="fixed bottom-28 md:bottom-20 right-4 z-40">
+          <button
+            type="button"
+            onClick={player.resumeBlockedPlayback}
+            className="accent-bg text-white text-xs font-bold px-4 py-2 rounded-full shadow-xl shadow-accent/30 animate-bounce"
+          >
+            Tap to start listening
+          </button>
+        </div>
+      )}
       <footer className="fixed md:static bottom-14 md:bottom-0 inset-x-0 z-30 bg-[#0c0c12]/95 backdrop-blur-xl border-t border-white/[.08] px-3 sm:px-6 py-2 sm:py-3 text-white">
         {/* Mobile top mini-progress bar */}
-        <div className="md:hidden absolute top-0 inset-x-0 h-[2px] bg-white/10 overflow-hidden">
+        <div
+          className={`md:hidden absolute top-0 inset-x-0 h-[2px] overflow-hidden ${
+            isLight ? "bg-[#D0D5DD]" : "bg-white/10"
+          }`}
+        >
           <div
             className="h-full accent-bg transition-all duration-200"
             style={{ width: `${progressPercent}%` }}
@@ -207,7 +223,11 @@ export const PlayerBar: React.FC = () => {
             <div className="hidden sm:flex items-center gap-2.5 w-full text-xs text-white/45 font-medium tabular-nums">
               <span className="w-9 text-right">{formatTime(player.progress)}</span>
               <div className="relative flex-1 group py-1 flex items-center">
-                <div className="h-1 w-full bg-white/10 rounded-full overflow-hidden">
+                <div
+                  className={`h-1 w-full rounded-full overflow-hidden ${
+                    isLight ? "bg-[#D0D5DD]" : "bg-white/10"
+                  }`}
+                >
                   <div
                     className="h-full accent-bg rounded-full"
                     style={{ width: `${progressPercent}%` }}
@@ -309,7 +329,11 @@ export const PlayerBar: React.FC = () => {
                 <Icon name={player.volume === 0 ? "mute" : "vol"} size={17} />
               </button>
               <div className="relative w-16 flex items-center">
-                <div className="h-1 w-full bg-white/10 rounded-full overflow-hidden">
+                <div
+                  className={`h-1 w-full rounded-full overflow-hidden ${
+                    isLight ? "bg-[#D0D5DD]" : "bg-white/10"
+                  }`}
+                >
                   <div
                     className="h-full accent-bg rounded-full"
                     style={{ width: `${player.volume * 100}%` }}
@@ -332,7 +356,7 @@ export const PlayerBar: React.FC = () => {
 
       {/* Expanded Mobile Player Modal */}
       {expanded && (
-        <div className="fixed inset-0 z-[110] bg-gradient-to-b from-[#1b152b] via-[#0d0c14] to-[#08080c] flex flex-col p-4 sm:p-6 pt-safe pb-safe overflow-y-auto text-white md:hidden animate-slide-up">
+        <div className="theme-keep-dark fixed inset-0 z-[110] bg-gradient-to-b from-[#1b152b] via-[#0d0c14] to-[#08080c] flex flex-col p-4 sm:p-6 pt-safe pb-safe overflow-y-auto text-white md:hidden animate-slide-up">
           <div className="flex items-center justify-between mb-4">
             <button
               onClick={() => setExpanded(false)}

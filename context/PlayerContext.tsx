@@ -36,6 +36,7 @@ interface PlayerContextValue {
   current: Song | null;
   playing: boolean;
   buffering: boolean;
+  autoplayBlocked: boolean;
   progress: number;
   duration: number;
   volume: number;
@@ -46,6 +47,7 @@ interface PlayerContextValue {
   play: () => void;
   pause: () => void;
   togglePlay: () => void;
+  resumeBlockedPlayback: () => void;
   next: () => void;
   prev: () => void;
   seek: (seconds: number) => void;
@@ -55,6 +57,7 @@ interface PlayerContextValue {
   setEqBand: (index: number, gain: number) => void;
   applyEqGains: (gains: number[], presetName?: string) => void;
   addToQueue: (song: Song) => void;
+  addSongsToQueue: (songs: Song[]) => number;
   removeFromQueue: (index: number) => void;
   clearQueue: () => void;
   registerBroadcaster: (fn: ((state: any) => void) | null) => void;
@@ -89,6 +92,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return !!audioRef.current && !audioRef.current.paused;
   });
   const [buffering, setBuffering] = useState<boolean>(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
   const [volume, setVolumeState] = useState<number>(1);
@@ -205,6 +209,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const broadcasterRef = useRef<((state: any) => void) | null>(null);
+  const isApplyingRemoteRef = useRef<boolean>(false);
   const autoPlayNextRef = useRef<boolean>(true);
   const userPausedRef = useRef<boolean>(false);
   const retryCountRef = useRef<number>(0);
@@ -237,6 +242,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const notifyBroadcast = useCallback(() => {
+    if (isApplyingRemoteRef.current) return;
     const audio = audioRef.current;
     const curIdx = indexRef.current;
     const curQ = queueRef.current;
@@ -244,8 +250,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (broadcasterRef.current && song) {
       broadcasterRef.current({
         song,
+        queue: curQ,
+        index: curIdx,
         position: audio?.currentTime || 0,
         isPlaying: !!audio && !audio.paused,
+        repeat: repeatRef.current,
+        shuffle: shuffleRef.current,
+        sentAt: Date.now(),
       });
     }
   }, []);
@@ -336,10 +347,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           audio
             .play()
             .then(() => {
+              setAutoplayBlocked(false);
               setPlaying(true);
               setBuffering(false);
+              notifyBroadcast();
             })
             .catch((err) => {
+              if (err?.name === "NotAllowedError") {
+                setAutoplayBlocked(true);
+              }
               if (err?.name !== "AbortError") {
                 console.warn("Audio play prevented:", err);
                 setPlaying(false);
@@ -698,13 +714,44 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [initAudioNodes]);
 
   const addToQueue = useCallback((song: Song) => {
-    setQueue((q) => [...q, song]);
-  }, []);
+    setQueue((q) => {
+      const nextQ = [...q, song];
+      queueRef.current = nextQ;
+      return nextQ;
+    });
+    setTimeout(() => notifyBroadcast(), 0);
+  }, [notifyBroadcast]);
+
+  const addSongsToQueue = useCallback((songs: Song[]) => {
+    let addedCount = 0;
+    setQueue((q) => {
+      const existingIds = new Set(q.map((s) => s.id));
+      const toAdd: Song[] = [];
+      for (const s of songs) {
+        if (s?.id && !existingIds.has(s.id)) {
+          existingIds.add(s.id);
+          toAdd.push(s);
+        }
+      }
+      addedCount = toAdd.length;
+      if (toAdd.length === 0) return q;
+      const nextQ = [...q, ...toAdd];
+      queueRef.current = nextQ;
+      return nextQ;
+    });
+    setTimeout(() => notifyBroadcast(), 0);
+    return addedCount;
+  }, [notifyBroadcast]);
 
   const removeFromQueue = useCallback((idx: number) => {
-    setQueue((q) => q.filter((_, i) => i !== idx));
+    setQueue((q) => {
+      const nextQ = q.filter((_, i) => i !== idx);
+      queueRef.current = nextQ;
+      return nextQ;
+    });
     setIndex((cur) => (idx < cur ? cur - 1 : cur));
-  }, []);
+    setTimeout(() => notifyBroadcast(), 0);
+  }, [notifyBroadcast]);
 
   const clearQueue = useCallback(() => {
     setQueue([]);
@@ -716,34 +763,128 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     broadcasterRef.current = fn;
   }, []);
 
+  const resumeBlockedPlayback = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    initAudioNodes();
+    if (audioCtxRef.current?.state === "suspended") {
+      audioCtxRef.current.resume().catch(() => {});
+    }
+    audio
+      .play()
+      .then(() => {
+        setAutoplayBlocked(false);
+        setPlaying(true);
+      })
+      .catch(() => {});
+  }, [initAudioNodes]);
+
   const applyRemoteState = useCallback((state: any) => {
     if (!state || !state.song) return;
-    initAudioNodes();
-    setQueue([state.song]);
-    setIndex(0);
-    if (audioRef.current) {
-      if (typeof state.position === "number") {
-        try {
-          audioRef.current.currentTime = state.position;
-        } catch (e) {
-          pendingSeekRef.current = state.position;
+    isApplyingRemoteRef.current = true;
+    try {
+      initAudioNodes();
+
+      const incomingSong: Song = state.song;
+      const incomingQueue: Song[] =
+        Array.isArray(state.queue) && state.queue.length > 0 ? state.queue : [incomingSong];
+      const incomingIndex =
+        typeof state.index === "number" &&
+        state.index >= 0 &&
+        state.index < incomingQueue.length
+          ? state.index
+          : Math.max(
+              0,
+              incomingQueue.findIndex((s) => s.id === incomingSong.id)
+            );
+
+      const isSameSong = currentRef.current?.id === incomingSong.id;
+
+      // Compute drift-compensated playback position
+      const rawPos = typeof state.position === "number" ? state.position : 0;
+      const elapsedSec =
+        state.isPlaying && typeof state.sentAt === "number"
+          ? Math.max(0, (Date.now() - state.sentAt) / 1000)
+          : 0;
+      const targetPos = Math.max(0, rawPos + elapsedSec);
+
+      if (state.repeat === "off" || state.repeat === "all" || state.repeat === "one") {
+        setRepeat(state.repeat);
+      }
+      if (typeof state.shuffle === "boolean") {
+        setShuffle(state.shuffle);
+      }
+
+      if (!isSameSong) {
+        autoPlayNextRef.current = Boolean(state.isPlaying);
+        if (targetPos > 0.5) {
+          pendingSeekRef.current = targetPos;
+        }
+        setQueue(incomingQueue);
+        queueRef.current = incomingQueue;
+        setIndex(incomingIndex);
+        indexRef.current = incomingIndex;
+      } else {
+        // Same song: update queue if changed, and apply drift correction only if >= 1.5s off
+        setQueue(incomingQueue);
+        queueRef.current = incomingQueue;
+        setIndex(incomingIndex);
+        indexRef.current = incomingIndex;
+
+        const audio = audioRef.current;
+        if (audio) {
+          const drift = Math.abs((audio.currentTime || 0) - targetPos);
+          if (drift >= 1.5) {
+            try {
+              audio.currentTime = targetPos;
+              setProgress(targetPos);
+            } catch {
+              pendingSeekRef.current = targetPos;
+            }
+          }
+
+          if (state.isPlaying && audio.paused) {
+            userPausedRef.current = false;
+            audio
+              .play()
+              .then(() => {
+                setAutoplayBlocked(false);
+                setPlaying(true);
+              })
+              .catch((err) => {
+                if (err?.name === "NotAllowedError") {
+                  setAutoplayBlocked(true);
+                }
+              });
+          } else if (!state.isPlaying && !audio.paused) {
+            userPausedRef.current = true;
+            audio.pause();
+            setAutoplayBlocked(false);
+          }
         }
       }
-      if (state.isPlaying) {
-        audioRef.current.play().catch(() => {});
-      } else {
-        audioRef.current.pause();
-      }
+    } finally {
+      setTimeout(() => {
+        isApplyingRemoteRef.current = false;
+      }, 150);
     }
   }, [initAudioNodes]);
 
   const getSyncState = useCallback(() => {
+    const curIdx = indexRef.current;
+    const curQ = queueRef.current;
+    const song = curIdx >= 0 ? curQ[curIdx] : current;
     return {
-      song: current,
+      song,
+      queue: curQ,
+      index: curIdx,
       position: audioRef.current?.currentTime || 0,
-      isPlaying: playing,
+      isPlaying: !!audioRef.current && !audioRef.current.paused,
+      repeat: repeatRef.current,
+      shuffle: shuffleRef.current,
+      sentAt: Date.now(),
     };
-  }, [current, playing]);
+  }, [current]);
 
   // MediaSession action handlers and playbackState
   useEffect(() => {
@@ -797,6 +938,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         current,
         playing,
         buffering,
+        autoplayBlocked,
         progress,
         duration,
         volume,
@@ -807,6 +949,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         play,
         pause,
         togglePlay,
+        resumeBlockedPlayback,
         next,
         prev,
         seek,
@@ -816,6 +959,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setEqBand,
         applyEqGains,
         addToQueue,
+        addSongsToQueue,
         removeFromQueue,
         clearQueue,
         registerBroadcaster,

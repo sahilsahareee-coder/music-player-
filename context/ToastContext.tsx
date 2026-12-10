@@ -58,12 +58,12 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             {toasts.map((toast) => (
               <div
                 key={toast.id}
-                className={`pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl shadow-2xl border backdrop-blur-xl animate-slide-up text-sm font-semibold transition ${
+                className={`pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl shadow-2xl border backdrop-blur-xl animate-slide-up text-sm font-semibold transition bg-[var(--surface)] text-[var(--foreground)] ${
                   toast.type === "success"
-                    ? "bg-[#101b17]/95 border-emerald-500/30 text-emerald-300"
+                    ? "border-emerald-500/40"
                     : toast.type === "error"
-                    ? "bg-[#201014]/95 border-rose-500/30 text-rose-300"
-                    : "bg-[#14141e]/95 border-white/10 text-white"
+                    ? "border-rose-500/40"
+                    : "border-[var(--border)]"
                 }`}
               >
                 <span className="shrink-0">

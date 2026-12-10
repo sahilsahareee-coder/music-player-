@@ -356,9 +356,9 @@ function HomeContent() {
       )}
 
       {/* DISTINCT HERO GREETING CARD (Clearly framed, elevated, never merged with songs) */}
-      <div className="relative rounded-3xl overflow-hidden p-6 sm:p-10 bg-gradient-to-br from-[#1d1633] via-[#141224] to-[#0c0b16] border border-white/15 shadow-2xl">
+      <div className="hero-card relative rounded-3xl overflow-hidden p-6 sm:p-10 bg-gradient-to-br from-[#1d1633] via-[#141224] to-[#0c0b16] border border-white/15 shadow-2xl">
         {/* Waveform graphic on right side */}
-        <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 sm:w-2/3 flex items-center justify-end gap-[3px] pr-4 sm:pr-8 opacity-45 sm:opacity-70 [mask-image:linear-gradient(to_right,transparent,black_40%)]">
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 sm:w-2/3 flex items-center justify-end gap-[3px] pr-4 sm:pr-8 opacity-60 sm:opacity-80 [mask-image:linear-gradient(to_right,transparent,black_40%)]">
           {WAVE_BARS.map((height, i) => (
             <div
               key={i}
@@ -369,8 +369,8 @@ function HomeContent() {
         </div>
 
         <div className="relative max-w-lg z-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent/20 border border-accent/30 text-accent2 text-xs font-bold mb-3 shadow-inner">
-            <span className="w-2 h-2 rounded-full bg-accent2 animate-ping" />
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent/15 border border-accent/25 text-accent text-xs font-bold mb-3 shadow-inner">
+            <span className="w-2 h-2 rounded-full bg-accent animate-ping" />
             Chill Music Player
           </div>
 

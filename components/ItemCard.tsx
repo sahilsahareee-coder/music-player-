@@ -72,7 +72,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({ item, showPlay = true }) => 
             <button
               onClick={handleAddToPlaylist}
               title="Add to playlist"
-              className="absolute left-2.5 bottom-2.5 w-9 h-9 rounded-full bg-black/60 text-white grid place-items-center shadow-lg backdrop-blur-sm transition opacity-0 group-hover:opacity-100 hover:bg-black/85"
+              className="theme-keep-dark absolute left-2.5 bottom-2.5 w-9 h-9 rounded-full bg-black/60 text-white grid place-items-center shadow-lg backdrop-blur-sm transition opacity-0 group-hover:opacity-100 hover:bg-black/85"
             >
               <Icon name="plus" size={15} />
             </button>

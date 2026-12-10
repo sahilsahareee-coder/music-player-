@@ -2,19 +2,67 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+:root,
+html[data-theme="dark"] {
+  color-scheme: dark;
   --accent: #8b5cf6;
+  --accent2: #a78bfa;
+  --accent2-rgb: 167 139 250;
+  --background: #0b0f19;
+  --foreground: #f9fafb;
+  --surface: #111827;
+  --surface-secondary: #1f2937;
+  --elevated: #1f2937;
+  --text-primary: #f9fafb;
+  --text-secondary: #d1d5db;
+  --text-muted: #9ca3af;
+  --secondary-foreground: #d1d5db;
+  --muted-foreground: #9ca3af;
+  --border: #374151;
+  --icon: #f9fafb;
+  --primary: #60a5fa;
+  --hover-bg: #273449;
+  --input-bg: #111827;
 }
 
-html, body {
+html[data-theme="light"] {
+  color-scheme: light;
+  --accent2: #155eef;
+  --accent2-rgb: 21 94 239;
+  --background: #f7f9fc;
+  --foreground: #101828;
+  --surface: #ffffff;
+  --surface-secondary: #f2f4f7;
+  --elevated: #f2f4f7;
+  --text-primary: #101828;
+  --text-secondary: #475467;
+  --text-muted: #667085;
+  --secondary-foreground: #475467;
+  --muted-foreground: #667085;
+  --border: #eaecf0;
+  --icon: #344054;
+  --primary: #155eef;
+  --hover-bg: #f2f4f7;
+  --input-bg: #ffffff;
+}
+
+html,
+body {
   height: 100%;
   margin: 0;
   padding: 0;
-  background: #08080c;
-  color: #f3f3f7;
+  background-color: var(--background);
+  color: var(--foreground);
   font-family: Inter, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Accessible keyboard focus indicator */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .accent-bg {
@@ -27,23 +75,36 @@ html, body {
   border-radius: 2px;
 }
 
-input[type=range].eq-vert {
+input[type="range"].eq-vert {
   writing-mode: vertical-lr;
   direction: rtl;
   width: 6px;
   height: 124px;
   border-radius: 6px;
-  background: linear-gradient(to top, var(--accent) var(--pct, 50%), hsla(0, 0%, 100%, 0.13) var(--pct, 50%));
+  background: linear-gradient(
+    to top,
+    var(--accent) var(--pct, 50%),
+    hsla(0, 0%, 100%, 0.13) var(--pct, 50%)
+  );
 }
 
-input[type=range].eq-vert::-webkit-slider-thumb {
+html[data-theme="light"] input[type="range"].eq-vert {
+  background: linear-gradient(
+    to top,
+    var(--accent) var(--pct, 50%),
+    rgba(16, 24, 40, 0.12) var(--pct, 50%)
+  );
+}
+
+input[type="range"].eq-vert::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 16px;
   height: 16px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  border: 2px solid var(--accent);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -60,11 +121,11 @@ input[type=range].eq-vert::-webkit-slider-thumb {
   height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(156, 163, 175, 0.28);
   border-radius: 8px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(156, 163, 175, 0.45);
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -85,4 +146,208 @@ input[type=range].eq-vert::-webkit-slider-thumb {
 }
 .top-safe {
   top: env(safe-area-inset-top, 0px);
+}
+
+/* ==========================================================================
+   Centralized Dark Mode Token Refinement (html[data-theme="dark"])
+   ========================================================================== */
+html[data-theme="dark"] .bg-ink,
+html[data-theme="dark"] [class*="bg-[#0"]:not(.theme-keep-dark) {
+  background-color: var(--background) !important;
+}
+
+html[data-theme="dark"] aside,
+html[data-theme="dark"] nav,
+html[data-theme="dark"] header,
+html[data-theme="dark"] footer:not(.theme-keep-dark) {
+  background-color: rgba(17, 24, 39, 0.94) !important;
+  border-color: rgba(55, 65, 81, 0.75) !important;
+}
+
+html[data-theme="dark"] [class*="bg-[#1"]:not(.theme-keep-dark) {
+  background-color: var(--surface) !important;
+}
+
+html[data-theme="dark"] [class*="border-white/"]:not(.theme-keep-dark) {
+  border-color: rgba(55, 65, 81, 0.75) !important;
+}
+
+html[data-theme="dark"] .text-white\/70:not(.theme-keep-dark),
+html[data-theme="dark"] .text-white\/75:not(.theme-keep-dark),
+html[data-theme="dark"] .text-white\/80:not(.theme-keep-dark) {
+  color: var(--text-secondary) !important;
+}
+
+html[data-theme="dark"] .text-white\/30:not(.theme-keep-dark),
+html[data-theme="dark"] .text-white\/35:not(.theme-keep-dark),
+html[data-theme="dark"] .text-white\/40:not(.theme-keep-dark),
+html[data-theme="dark"] .text-white\/45:not(.theme-keep-dark),
+html[data-theme="dark"] .text-white\/50:not(.theme-keep-dark),
+html[data-theme="dark"] .text-white\/55:not(.theme-keep-dark),
+html[data-theme="dark"] .text-white\/60:not(.theme-keep-dark),
+html[data-theme="dark"] .text-white\/65:not(.theme-keep-dark) {
+  color: var(--text-muted) !important;
+}
+
+/* ==========================================================================
+   Centralized Light Mode Token System (html[data-theme="light"])
+   ========================================================================== */
+html[data-theme="light"] .bg-ink,
+html[data-theme="light"] [class*="bg-[#0"]:not(.theme-keep-dark) {
+  background-color: var(--background) !important;
+}
+
+html[data-theme="light"] aside,
+html[data-theme="light"] nav,
+html[data-theme="light"] header {
+  background-color: rgba(255, 255, 255, 0.96) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="light"] footer:not(.theme-keep-dark) {
+  background-color: rgba(255, 255, 255, 0.97) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+/* All dark hex surfaces -> crisp white cards in Light Mode */
+html[data-theme="light"] [class*="bg-[#1"]:not(.theme-keep-dark) {
+  background-color: var(--surface) !important;
+}
+
+/* Hero card & chart gradient cards in Light Mode */
+html[data-theme="light"] .hero-card {
+  background: linear-gradient(135deg, #eef4ff 0%, #f5f3ff 55%, #ffffff 100%) !important;
+  border-color: var(--border) !important;
+}
+
+html[data-theme="light"] [class*="to-[#161622]"] {
+  --tw-gradient-to: #ffffff !important;
+}
+
+html[data-theme="light"] [class*="bg-white/[.0"]:not(.theme-keep-dark),
+html[data-theme="light"] [class*="bg-white/5"]:not(.theme-keep-dark),
+html[data-theme="light"] [class*="bg-white/10"]:not(.theme-keep-dark),
+html[data-theme="light"] [class*="bg-white/15"]:not(.theme-keep-dark) {
+  background-color: var(--surface-secondary) !important;
+}
+
+html[data-theme="light"] [class*="hover:bg-white/"]:not(.theme-keep-dark):hover {
+  background-color: #e4e7ec !important;
+}
+
+html[data-theme="light"] input:not([type="range"]):not([type="checkbox"]),
+html[data-theme="light"] textarea,
+html[data-theme="light"] select {
+  background-color: var(--input-bg) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="light"] select option {
+  background-color: #ffffff !important;
+  color: #101828 !important;
+}
+
+/* Borders & Dividers */
+html[data-theme="light"] [class*="border-white/"]:not(.theme-keep-dark) {
+  border-color: var(--border) !important;
+}
+html[data-theme="light"] [class*="divide-white/"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border) !important;
+}
+
+/* Primary Text & Hover States */
+html[data-theme="light"] .text-white:not(.accent-bg):not(.bg-accent):not(.theme-keep-dark):not(.text-on-accent),
+html[data-theme="light"] .sm\:text-white:not(.accent-bg):not(.bg-accent):not(.theme-keep-dark),
+html[data-theme="light"] .md\:text-white:not(.accent-bg):not(.bg-accent):not(.theme-keep-dark),
+html[data-theme="light"] .hover\:text-white:not(.accent-bg):not(.bg-accent):not(.theme-keep-dark):hover,
+html[data-theme="light"] .group:hover .group-hover\:text-white:not(.accent-bg):not(.bg-accent):not(.theme-keep-dark),
+html[data-theme="light"] .text-\[\#f3f3f7\]:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/95:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/90:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/85:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/80:not(.theme-keep-dark) {
+  color: var(--text-primary) !important;
+}
+
+/* Secondary Text */
+html[data-theme="light"] .text-white\/75:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/70:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/65:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/60:not(.theme-keep-dark) {
+  color: var(--text-secondary) !important;
+}
+
+/* Muted Text */
+html[data-theme="light"] .text-white\/55:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/50:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/45:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/40:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/35:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/30:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/25:not(.theme-keep-dark),
+html[data-theme="light"] .text-white\/20:not(.theme-keep-dark),
+html[data-theme="light"] .text-zinc-400:not(.theme-keep-dark) {
+  color: var(--text-muted) !important;
+}
+
+/* Accent & Status Text Contrast in Light Mode */
+html[data-theme="light"] .text-accent2:not(.theme-keep-dark) {
+  color: var(--primary) !important;
+}
+html[data-theme="light"] .text-emerald-200,
+html[data-theme="light"] .text-emerald-300,
+html[data-theme="light"] .text-emerald-400 {
+  color: #047857 !important;
+}
+html[data-theme="light"] .text-red-400 {
+  color: #dc2626 !important;
+}
+html[data-theme="light"] .hover\:text-red-300:hover {
+  color: #b91c1c !important;
+}
+html[data-theme="light"] .text-violet-400 {
+  color: #6d28d9 !important;
+}
+html[data-theme="light"] .text-pink-400 {
+  color: #be185d !important;
+}
+html[data-theme="light"] .text-amber-200,
+html[data-theme="light"] .text-amber-300 {
+  color: #92400e !important;
+}
+html[data-theme="light"] .text-rose-300,
+html[data-theme="light"] .text-rose-300\/90 {
+  color: #be123c !important;
+}
+
+/* Keep white text on solid accent buttons and dark media overlays */
+html[data-theme="light"] .accent-bg,
+html[data-theme="light"] .accent-bg *,
+html[data-theme="light"] .bg-accent,
+html[data-theme="light"] .bg-accent *,
+html[data-theme="light"] .theme-keep-dark,
+html[data-theme="light"] .theme-keep-dark * {
+  color: #ffffff !important;
+}
+
+/* Softer card shadows in Light Mode */
+html[data-theme="light"] .shadow-black\/30,
+html[data-theme="light"] .shadow-black\/40,
+html[data-theme="light"] .shadow-2xl {
+  --tw-shadow-color: rgba(16, 24, 40, 0.08) !important;
+}
+
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+  color: #98a2b3 !important;
+}
+
+html[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(16, 24, 40, 0.16);
+}
+html[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(16, 24, 40, 0.28);
 }

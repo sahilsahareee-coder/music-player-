@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import { useLibrary, getAvatarUrl, UserSettings } from "@/context/LibraryContext";
+import { useLibrary, getAvatarUrl, ThemeMode } from "@/context/LibraryContext";
 import { usePlayer, EQ_FREQUENCIES, EQ_PRESETS } from "@/context/PlayerContext";
 import { useDialog } from "@/context/DialogContext";
+import { usePwa } from "@/context/PwaContext";
 import { SITE_CONFIG } from "@/lib/config";
 import Icon from "@/lib/icons";
 
@@ -15,6 +16,7 @@ const QUALITY_OPTIONS = [
 
 const ACCENT_COLORS = [
   "#8B5CF6", // Violet default
+  "#155EEF", // Royal Blue (Light Mode Accent)
   "#EC4899", // Pink
   "#3B82F6", // Blue
   "#10B981", // Emerald
@@ -24,12 +26,19 @@ const ACCENT_COLORS = [
   "#14B8A6", // Teal
 ];
 
+const THEME_OPTIONS: { value: ThemeMode; label: string; sub: string; icon: string }[] = [
+  { value: "light", label: "Light", sub: "Day mode", icon: "sun" },
+  { value: "dark", label: "Dark", sub: "Night mode", icon: "moon" },
+  { value: "system", label: "System", sub: "Auto", icon: "monitor" },
+];
+
 const formatFreq = (freq: number) => (freq >= 1000 ? `${freq / 1000}k` : `${freq}`);
 
 export default function SettingsPage() {
   const lib = useLibrary();
   const player = usePlayer();
   const dialog = useDialog();
+  const pwa = usePwa();
 
   const [nameInput, setNameInput] = useState(lib.profile.name);
   const [nameSaved, setNameSaved] = useState(false);
@@ -59,6 +68,30 @@ export default function SettingsPage() {
   return (
     <div className="pt-4 max-w-2xl mx-auto pb-10 space-y-6">
       <h1 className="font-display font-bold text-2xl text-white">Settings</h1>
+
+      {/* Website-Only Install App Card */}
+      {pwa.ready && !pwa.isInstalled && (
+        <div className="bg-white/[.03] border border-white/[.07] rounded-2xl p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-xl bg-accent/15 text-accent2 grid place-items-center shrink-0 ring-1 ring-accent/20">
+              <Icon name="download" size={19} />
+            </span>
+            <div className="min-w-0">
+              <h3 className="font-display font-bold text-base text-white">Install App</h3>
+              <p className="text-xs text-white/50 truncate">
+                Install Chill Music on your device for instant access
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={pwa.triggerInstall}
+            className="shrink-0 accent-bg text-white text-xs font-bold px-4 py-2.5 rounded-full hover:scale-105 active:scale-95 transition shadow-md shadow-accent/25"
+          >
+            Install Now
+          </button>
+        </div>
+      )}
 
       {/* Profile Card */}
       <div className="relative overflow-hidden bg-gradient-to-br from-accent/25 via-accent/5 to-white/[.02] border border-white/[.08] rounded-2xl p-5 sm:p-6">
@@ -173,19 +206,45 @@ export default function SettingsPage() {
         </button>
       </div>
 
-      {/* Accent Color */}
-      <div className="bg-white/[.03] border border-white/[.07] rounded-2xl p-5">
-        <div className="flex items-center gap-3 mb-4">
+      {/* Theme Mode & Accent Color */}
+      <div className="bg-white/[.03] border border-white/[.07] rounded-2xl p-5 space-y-5">
+        <div className="flex items-center gap-3">
           <span className="w-10 h-10 rounded-xl bg-accent/15 text-accent2 grid place-items-center shrink-0 ring-1 ring-accent/20">
-            <Icon name="settings" size={19} />
+            <Icon name={lib.resolvedTheme === "dark" ? "moon" : "sun"} size={19} />
           </span>
           <div>
             <h3 className="font-display font-bold text-base text-white">Appearance</h3>
-            <p className="text-xs text-white/50">Pick your theme accent colour</p>
+            <p className="text-xs text-white/50">Choose Light, Dark, or System theme & accent colour</p>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-3">
+        <div className="grid grid-cols-3 gap-2.5">
+          {THEME_OPTIONS.map((opt) => {
+            const active = (lib.settings.theme || "dark") === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => lib.setSettings({ theme: opt.value })}
+                className={`relative flex flex-col items-center justify-center gap-1.5 rounded-xl border px-3 py-3 transition ${
+                  active
+                    ? "border-accent bg-accent/15 text-white"
+                    : "border-white/10 bg-white/[.04] hover:bg-white/[.07] text-white/70"
+                }`}
+              >
+                <Icon name={opt.icon} size={18} className={active ? "text-accent2" : ""} />
+                <div className="font-semibold text-xs sm:text-sm">{opt.label}</div>
+                <div className="text-[11px] text-white/45">{opt.sub}</div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-white/45 mb-2.5">
+            Accent Colour
+          </div>
+          <div className="flex flex-wrap gap-3">
           {ACCENT_COLORS.map((col) => {
             const isSel = lib.settings.accent.toLowerCase() === col.toLowerCase();
             return (
@@ -200,6 +259,7 @@ export default function SettingsPage() {
               </button>
             );
           })}
+          </div>
         </div>
       </div>
 

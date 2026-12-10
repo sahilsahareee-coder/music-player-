@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useRoom } from "@/context/RoomContext";
 import { useLibrary } from "@/context/LibraryContext";
+import { usePwa } from "@/context/PwaContext";
 import Icon from "@/lib/icons";
 import SearchBar from "./SearchBar";
 import ListenTogetherModal from "./ListenTogetherModal";
@@ -11,9 +12,14 @@ import ListenTogetherModal from "./ListenTogetherModal";
 export const Header: React.FC = () => {
   const router = useRouter();
   const room = useRoom();
-  const { profile, avatar } = useLibrary();
+  const pwa = usePwa();
+  const { profile, avatar, resolvedTheme, setSettings } = useLibrary();
 
   const [listenModalOpen, setListenModalOpen] = useState(false);
+
+  const toggleTheme = () => {
+    setSettings({ theme: resolvedTheme === "dark" ? "light" : "dark" });
+  };
 
   return (
     <>
@@ -43,8 +49,33 @@ export const Header: React.FC = () => {
           <SearchBar isHeader={true} placeholder="Search songs, artists, or albums..." />
         </div>
 
-        {/* Right tools: Listen Together & Profile */}
+        {/* Right tools: Install App, Theme, Listen Together & Profile */}
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          {/* Website-Only Install App Button */}
+          {pwa.ready && !pwa.isInstalled && (
+            <button
+              type="button"
+              onClick={pwa.triggerInstall}
+              title="Install Chill Music App"
+              aria-label="Install Chill Music App"
+              className="flex items-center gap-1.5 h-10 sm:min-h-[44px] px-2.5 sm:px-3.5 rounded-full accent-bg text-white text-xs font-bold shadow-md shadow-accent/25 hover:scale-105 active:scale-95 transition"
+            >
+              <Icon name="download" size={16} strokeWidth={2.4} />
+              <span className="hidden lg:inline">Install App</span>
+            </button>
+          )}
+
+          {/* Light / Dark Theme Toggle */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={resolvedTheme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            aria-label={resolvedTheme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            className="w-10 h-10 sm:min-w-[44px] sm:min-h-[44px] rounded-full bg-white/[.06] text-white/70 hover:text-white hover:bg-white/[.12] grid place-items-center transition active:scale-95"
+          >
+            <Icon name={resolvedTheme === "dark" ? "sun" : "moon"} size={18} strokeWidth={2.2} />
+          </button>
+
           {/* Listen Together Button */}
           <button
             onClick={() => setListenModalOpen(true)}

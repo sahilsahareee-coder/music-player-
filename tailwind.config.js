@@ -1,5 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
+  darkMode: "class",
   content: [
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
     "./pages/**/*.{js,ts,jsx,tsx,mdx}",
@@ -10,7 +11,7 @@ module.exports = {
       colors: {
         ink: "#08080c",
         accent: "var(--accent)",
-        accent2: "#a78bfa",
+        accent2: "rgb(var(--accent2-rgb) / <alpha-value>)",
       },
       fontFamily: {
         sans: ["Inter", "system-ui", "sans-serif"],

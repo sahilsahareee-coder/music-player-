@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { createPortal } from "react-dom";
 import { Song, api, getImage, formatTime } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
+import { useLibrary } from "@/context/LibraryContext";
 import { LyricsData, LyricLine, parseLrc, getActiveLyricIndex } from "@/lib/lyrics";
 import { decodeHtmlEntities, extractArtistNames } from "@/lib/search";
 import Icon from "@/lib/icons";
@@ -18,6 +19,8 @@ const lyricsCache = new Map<string, LyricsData>();
 
 export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose }) => {
   const player = usePlayer();
+  const { resolvedTheme } = useLibrary();
+  const isLight = resolvedTheme === "light";
   const activeSong = player.current || song || null;
 
   const [lyricsData, setLyricsData] = useState<LyricsData | null>(null);
@@ -181,13 +184,17 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
   return createPortal(
     <div
       onClick={fullscreen ? undefined : onClose}
-      className={`fixed inset-0 z-[120] bg-black/85 backdrop-blur-xl flex items-center justify-center animate-fade-in ${
-        fullscreen ? "p-0" : "p-0 sm:p-5 md:p-8"
-      }`}
+      className={`fixed inset-0 z-[120] backdrop-blur-xl flex items-center justify-center animate-fade-in ${
+        isLight ? "bg-slate-900/45" : "bg-black/85"
+      } ${fullscreen ? "p-0" : "p-0 sm:p-5 md:p-8"}`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`relative w-full flex flex-col overflow-hidden bg-[#0c0c14] text-white shadow-2xl border-white/10 transition-all duration-300 ${
+        className={`relative w-full flex flex-col overflow-hidden shadow-2xl transition-all duration-300 ${
+          isLight
+            ? "bg-white text-[#101828] border-[#EAECF0]"
+            : "bg-[#0B0F19] text-[#F9FAFB] border-[#374151]"
+        } ${
           fullscreen
             ? "h-[100dvh] max-w-none rounded-none border-0"
             : "h-[100dvh] sm:h-[88vh] sm:max-w-3xl sm:rounded-3xl sm:border animate-slide-up"
@@ -198,37 +205,63 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
           <img
             src={artwork}
             alt=""
-            className="w-full h-full object-cover scale-125 blur-3xl opacity-25 transition-all duration-700"
+            className={`w-full h-full object-cover scale-125 blur-3xl transition-all duration-700 ${
+              isLight ? "opacity-10" : "opacity-25"
+            }`}
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#131122]/85 via-[#0c0c14]/92 to-[#08080c]/98" />
+          <div
+            className={`absolute inset-0 ${
+              isLight
+                ? "bg-gradient-to-b from-[#F7F9FC]/92 via-white/95 to-white"
+                : "bg-gradient-to-b from-[#111827]/85 via-[#0B0F19]/92 to-[#0B0F19]/98"
+            }`}
+          />
         </div>
 
         {/* Top Header */}
-        <header className="relative z-10 flex items-center justify-between gap-3 px-4 sm:px-7 pt-safe py-4 border-b border-white/[.08] bg-black/20 backdrop-blur-md shrink-0">
+        <header
+          className={`relative z-10 flex items-center justify-between gap-3 px-4 sm:px-7 pt-safe py-4 border-b backdrop-blur-md shrink-0 ${
+            isLight
+              ? "border-[#EAECF0] bg-white/85"
+              : "border-[#374151]/75 bg-[#111827]/60"
+          }`}
+        >
           <div className="flex items-center gap-3.5 min-w-0 flex-1">
             <img
               src={artwork}
               alt={songTitle}
-              className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-cover shadow-lg shadow-black/50 shrink-0 bg-white/5"
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-cover shadow-md shrink-0"
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="font-display font-bold text-base sm:text-xl truncate text-white">
+                <h2
+                  className={`font-display font-bold text-base sm:text-xl truncate ${
+                    isLight ? "text-[#101828]" : "text-[#F9FAFB]"
+                  }`}
+                >
                   {songTitle}
                 </h2>
                 {status === "ok" && (
                   <span
                     className={`shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
                       isSynced
-                        ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/25"
-                        : "bg-white/10 text-white/60 border-white/15"
+                        ? isLight
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-emerald-500/15 text-emerald-300 border-emerald-400/25"
+                        : isLight
+                        ? "bg-[#F2F4F7] text-[#475467] border-[#EAECF0]"
+                        : "bg-[#1F2937] text-[#D1D5DB] border-[#374151]"
                     }`}
                   >
                     {isSynced ? "Synced" : "Lyrics"}
                   </span>
                 )}
               </div>
-              <p className="text-xs sm:text-sm text-white/60 truncate mt-0.5">
+              <p
+                className={`text-xs sm:text-sm truncate mt-0.5 ${
+                  isLight ? "text-[#475467]" : "text-[#9CA3AF]"
+                }`}
+              >
                 {artistName}
               </p>
             </div>
@@ -238,7 +271,11 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
             <button
               type="button"
               onClick={() => setFullscreen((f) => !f)}
-              className="hidden sm:grid w-9 h-9 place-items-center rounded-full text-white/65 hover:text-white hover:bg-white/10 transition"
+              className={`hidden sm:grid w-9 h-9 place-items-center rounded-full transition ${
+                isLight
+                  ? "bg-[#F2F4F7] text-[#475467] hover:text-[#101828] hover:bg-[#E4E7EC]"
+                  : "text-[#D1D5DB] hover:text-white hover:bg-white/10"
+              }`}
               title={fullscreen ? "Exit fullscreen" : "Fullscreen lyrics"}
               aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen lyrics"}
             >
@@ -247,7 +284,11 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
             <button
               type="button"
               onClick={onClose}
-              className="w-9 h-9 grid place-items-center rounded-full text-white/65 hover:text-white hover:bg-white/10 transition"
+              className={`w-9 h-9 grid place-items-center rounded-full transition ${
+                isLight
+                  ? "bg-[#F2F4F7] text-[#475467] hover:text-[#101828] hover:bg-[#E4E7EC]"
+                  : "text-[#D1D5DB] hover:text-white hover:bg-white/10"
+              }`}
               title="Close lyrics"
               aria-label="Close lyrics"
             >
@@ -268,7 +309,9 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
               {[75, 90, 60, 85, 70, 55, 80].map((w, i) => (
                 <div
                   key={i}
-                  className="h-7 sm:h-9 rounded-lg bg-white/[.07] animate-pulse"
+                  className={`h-7 sm:h-9 rounded-lg animate-pulse ${
+                    isLight ? "bg-[#EAECF0]" : "bg-[#1F2937]"
+                  }`}
                   style={{ width: `${w}%`, animationDelay: `${i * 80}ms` }}
                 />
               ))}
@@ -277,13 +320,23 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
 
           {status === "error" && (
             <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center px-4">
-              <div className="w-14 h-14 rounded-full bg-white/5 border border-white/10 grid place-items-center mb-4 text-white/45">
+              <div
+                className={`w-14 h-14 rounded-full border grid place-items-center mb-4 ${
+                  isLight
+                    ? "bg-[#F2F4F7] border-[#EAECF0] text-[#475467]"
+                    : "bg-[#111827] border-[#374151] text-[#9CA3AF]"
+                }`}
+              >
                 <Icon name="lyrics" size={24} />
               </div>
-              <p className="text-base sm:text-lg font-semibold text-white/85">
+              <p
+                className={`text-base sm:text-lg font-semibold ${
+                  isLight ? "text-[#101828]" : "text-[#F9FAFB]"
+                }`}
+              >
                 Couldn&apos;t load lyrics
               </p>
-              <p className="text-sm text-white/45 mt-1 max-w-sm">
+              <p className={`text-sm mt-1 max-w-sm ${isLight ? "text-[#667085]" : "text-[#9CA3AF]"}`}>
                 There was a problem connecting to the lyrics service.
               </p>
               <button
@@ -292,7 +345,11 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
                   lyricsCache.delete(activeSong.id);
                   setRetryNonce((n) => n + 1);
                 }}
-                className="mt-5 px-5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-sm font-semibold text-white transition"
+                className={`mt-5 px-5 py-2 rounded-full text-sm font-semibold transition ${
+                  isLight
+                    ? "bg-[#F2F4F7] hover:bg-[#E4E7EC] text-[#101828]"
+                    : "bg-[#1F2937] hover:bg-[#273449] text-white"
+                }`}
               >
                 Try Again
               </button>
@@ -301,13 +358,23 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
 
           {status === "none" && (
             <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center px-4">
-              <div className="w-14 h-14 rounded-full bg-white/5 border border-white/10 grid place-items-center mb-4 text-white/45">
+              <div
+                className={`w-14 h-14 rounded-full border grid place-items-center mb-4 ${
+                  isLight
+                    ? "bg-[#F2F4F7] border-[#EAECF0] text-[#475467]"
+                    : "bg-[#111827] border-[#374151] text-[#9CA3AF]"
+                }`}
+              >
                 <Icon name="lyrics" size={24} />
               </div>
-              <p className="text-base sm:text-lg font-semibold text-white/85">
+              <p
+                className={`text-base sm:text-lg font-semibold ${
+                  isLight ? "text-[#101828]" : "text-[#F9FAFB]"
+                }`}
+              >
                 Lyrics unavailable
               </p>
-              <p className="text-sm text-white/45 mt-1 max-w-sm">
+              <p className={`text-sm mt-1 max-w-sm ${isLight ? "text-[#667085]" : "text-[#9CA3AF]"}`}>
                 We couldn&apos;t find lyrics for &ldquo;{songTitle}&rdquo;.
               </p>
             </div>
@@ -315,13 +382,21 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
 
           {status === "ok" && lyricsData?.instrumental && !isSynced && !plainLines.length && (
             <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center px-4">
-              <div className="w-16 h-16 rounded-full bg-white/5 border border-white/10 grid place-items-center mb-4 text-accent2">
+              <div
+                className={`w-16 h-16 rounded-full border grid place-items-center mb-4 text-accent ${
+                  isLight ? "bg-[#F2F4F7] border-[#EAECF0]" : "bg-[#111827] border-[#374151]"
+                }`}
+              >
                 <Icon name="album" size={28} />
               </div>
-              <p className="text-xl sm:text-2xl font-display font-bold text-white">
+              <p
+                className={`text-xl sm:text-2xl font-display font-bold ${
+                  isLight ? "text-[#101828]" : "text-[#F9FAFB]"
+                }`}
+              >
                 Instrumental
               </p>
-              <p className="text-sm text-white/50 mt-1">
+              <p className={`text-sm mt-1 ${isLight ? "text-[#667085]" : "text-[#9CA3AF]"}`}>
                 Enjoy the music — this track has no vocals.
               </p>
             </div>
@@ -342,19 +417,29 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
                     }}
                     type="button"
                     onClick={() => handleLineClick(line.time)}
-                    className={`group w-full text-left flex items-baseline gap-3 sm:gap-4 rounded-xl px-2 py-1.5 -mx-2 transition-all duration-300 ease-out cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
+                    className={`group w-full text-left flex items-baseline gap-3 sm:gap-4 rounded-2xl px-3.5 py-2.5 -mx-3.5 transition-all duration-300 ease-out cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       isActive
-                        ? "text-white opacity-100 scale-[1.02] origin-left"
+                        ? isLight
+                          ? "bg-[#EFF6FF] text-[#155EEF] opacity-100 scale-[1.01] origin-left shadow-sm"
+                          : "bg-slate-800 text-white opacity-100 scale-[1.01] origin-left shadow-md"
                         : isPast
-                        ? "text-white/35 hover:text-white/75"
-                        : "text-white/50 hover:text-white/85"
+                        ? isLight
+                          ? "text-[#98A2B3] hover:text-[#475467] hover:bg-[#F2F4F7]"
+                          : "text-[#6B7280] hover:text-[#D1D5DB] hover:bg-white/[.04]"
+                        : isLight
+                        ? "text-[#667085] hover:text-[#101828] hover:bg-[#F2F4F7]"
+                        : "text-[#D1D5DB] hover:text-white hover:bg-white/[.04]"
                     }`}
                   >
                     <span
                       className={`hidden sm:inline-block w-11 shrink-0 text-xs font-mono tabular-nums transition-opacity ${
                         isActive
-                          ? "opacity-75 text-accent2"
-                          : "opacity-0 group-hover:opacity-60 text-white/60"
+                          ? isLight
+                            ? "opacity-90 text-[#155EEF]"
+                            : "opacity-90 text-accent2"
+                          : isLight
+                          ? "opacity-0 group-hover:opacity-70 text-[#475467]"
+                          : "opacity-0 group-hover:opacity-70 text-[#9CA3AF]"
                       }`}
                     >
                       {formatTime(line.time)}
@@ -364,7 +449,7 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
                         fullscreen
                           ? "text-2xl sm:text-4xl md:text-[2.5rem]"
                           : "text-xl sm:text-3xl"
-                      } ${isActive ? "drop-shadow-[0_0_20px_rgba(255,255,255,0.22)]" : ""}`}
+                      }`}
                     >
                       {line.text}
                     </span>
@@ -381,9 +466,9 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
                 line.trim() ? (
                   <p
                     key={idx}
-                    className={`font-display font-semibold leading-snug text-white/85 ${
-                      fullscreen ? "text-xl sm:text-3xl" : "text-lg sm:text-2xl"
-                    }`}
+                    className={`font-display font-semibold leading-snug ${
+                      isLight ? "text-[#101828]" : "text-[#F9FAFB]"
+                    } ${fullscreen ? "text-xl sm:text-3xl" : "text-lg sm:text-2xl"}`}
                   >
                     {line}
                   </p>
@@ -401,7 +486,9 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
             <button
               type="button"
               onClick={handleResync}
-              className="pointer-events-auto flex items-center gap-2 px-4 py-2 rounded-full bg-white text-black font-semibold text-xs sm:text-sm shadow-xl shadow-black/50 hover:scale-105 active:scale-95 transition"
+              className={`pointer-events-auto flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-xs sm:text-sm shadow-xl hover:scale-105 active:scale-95 transition ${
+                isLight ? "bg-[#101828] text-white" : "bg-white text-[#0B0F19]"
+              }`}
             >
               <span>Sync to current line</span>
             </button>
@@ -409,18 +496,40 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
         )}
 
         {/* Integrated Mini Playback & Seek Controls */}
-        <footer className="relative z-10 px-4 sm:px-8 py-3.5 pb-safe border-t border-white/[.08] bg-black/35 backdrop-blur-md shrink-0">
+        <footer
+          className={`relative z-10 px-4 sm:px-8 py-3.5 pb-safe border-t backdrop-blur-md shrink-0 ${
+            isLight
+              ? "border-[#EAECF0] bg-[#F7F9FC]/95 text-[#101828]"
+              : "border-[#374151]/75 bg-[#111827]/85 text-[#F9FAFB]"
+          }`}
+        >
           <div className="max-w-2xl mx-auto">
             {/* Seek Bar */}
-            <div className="flex items-center gap-3 text-xs text-white/55 font-medium tabular-nums mb-2.5">
+            <div
+              className={`flex items-center gap-3 text-xs font-medium tabular-nums mb-2.5 ${
+                isLight ? "text-[#475467]" : "text-[#D1D5DB]"
+              }`}
+            >
               <span className="w-9 text-right">{formatTime(player.progress)}</span>
               <div className="relative flex-1 group py-1.5 flex items-center">
-                <div className="h-1.5 w-full bg-white/15 rounded-full overflow-hidden">
+                <div
+                  className={`h-1.5 w-full rounded-full overflow-hidden ${
+                    isLight ? "bg-[#D0D5DD]" : "bg-[#374151]"
+                  }`}
+                >
                   <div
-                    className="h-full bg-white rounded-full transition-[width] duration-150"
+                    className={`h-full rounded-full transition-[width] duration-150 ${
+                      isLight ? "bg-[#155EEF]" : "accent-bg"
+                    }`}
                     style={{ width: `${progressPercent}%` }}
                   />
                 </div>
+                <span
+                  className={`pointer-events-none absolute w-3 h-3 rounded-full shadow transition-transform group-hover:scale-125 ${
+                    isLight ? "bg-[#155EEF]" : "bg-white"
+                  }`}
+                  style={{ left: `calc(${progressPercent}% - 6px)` }}
+                />
                 <input
                   type="range"
                   min="0"
@@ -440,7 +549,11 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
               <button
                 type="button"
                 onClick={player.prev}
-                className="w-9 h-9 grid place-items-center text-white/75 hover:text-white transition active:scale-95 rounded-full hover:bg-white/10"
+                className={`w-9 h-9 grid place-items-center transition active:scale-95 rounded-full focus-visible:ring-2 focus-visible:ring-accent ${
+                  isLight
+                    ? "bg-[#F2F4F7] hover:bg-[#E4E7EC] text-[#344054] hover:text-[#101828]"
+                    : "text-[#D1D5DB] hover:text-white hover:bg-white/10"
+                }`}
                 title="Previous"
                 aria-label="Previous track"
               >
@@ -450,12 +563,22 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
               <button
                 type="button"
                 onClick={player.togglePlay}
-                className="w-11 h-11 rounded-full bg-white text-black grid place-items-center hover:scale-105 active:scale-95 transition shadow-lg"
+                className={`w-11 h-11 rounded-full grid place-items-center hover:scale-105 active:scale-95 transition shadow-md focus-visible:ring-2 focus-visible:ring-accent ${
+                  isLight
+                    ? "bg-[#F2F4F7] hover:bg-[#E4E7EC] text-[#101828] border border-[#EAECF0]"
+                    : "bg-white hover:bg-[#F9FAFB] text-[#0B0F19]"
+                }`}
                 title={player.buffering ? "Buffering…" : player.playing ? "Pause" : "Play"}
                 aria-label={player.playing ? "Pause" : "Play"}
               >
                 {player.buffering ? (
-                  <span className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
+                  <span
+                    className={`w-4 h-4 border-2 rounded-full animate-spin ${
+                      isLight
+                        ? "border-[#101828]/25 border-t-[#101828]"
+                        : "border-[#0B0F19]/30 border-t-[#0B0F19]"
+                    }`}
+                  />
                 ) : (
                   <Icon
                     name={player.playing ? "pause" : "play"}
@@ -468,7 +591,11 @@ export const LyricsModal: React.FC<LyricsModalProps> = ({ song, isOpen, onClose 
               <button
                 type="button"
                 onClick={player.next}
-                className="w-9 h-9 grid place-items-center text-white/75 hover:text-white transition active:scale-95 rounded-full hover:bg-white/10"
+                className={`w-9 h-9 grid place-items-center transition active:scale-95 rounded-full focus-visible:ring-2 focus-visible:ring-accent ${
+                  isLight
+                    ? "bg-[#F2F4F7] hover:bg-[#E4E7EC] text-[#344054] hover:text-[#101828]"
+                    : "text-[#D1D5DB] hover:text-white hover:bg-white/10"
+                }`}
                 title="Next"
                 aria-label="Next track"
               >

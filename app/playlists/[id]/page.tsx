@@ -106,7 +106,7 @@ export default function CustomPlaylistDetailsPage() {
     <div className="animate-enter">
       {/* Header Banner */}
       <div className="flex flex-col sm:flex-row gap-6 items-center sm:items-end pt-4 pb-7">
-        <div className="w-44 h-44 sm:w-52 sm:h-52 shrink-0 shadow-2xl rounded-2xl overflow-hidden bg-gradient-to-br from-accent to-pink-500 grid place-items-center text-white">
+        <div className="theme-keep-dark w-44 h-44 sm:w-52 sm:h-52 shrink-0 shadow-2xl rounded-2xl overflow-hidden bg-gradient-to-br from-accent to-pink-500 grid place-items-center text-white">
           {firstSong ? (
             <img
               src={getImage(firstSong, "500x500")}

@@ -113,7 +113,7 @@ export const DialogProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   className={`flex-1 py-2.5 rounded-xl text-sm font-semibold transition ${
                     dialog.danger
                       ? "bg-red-500 hover:bg-red-600 text-white"
-                      : "bg-white hover:bg-white/90 text-black"
+                      : "accent-bg hover:opacity-90 text-white shadow-md shadow-accent/25"
                   }`}
                 >
                   {dialog.okLabel || (dialog.type === "prompt" ? "Create" : "Confirm")}

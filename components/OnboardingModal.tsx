@@ -22,7 +22,13 @@ export const OnboardingModal: React.FC = () => {
 
   return createPortal(
     <div className="fixed inset-0 z-[150] grid place-items-center p-5 bg-black/75 backdrop-blur-xl animate-fade-in">
-      <div className="relative w-full max-w-sm rounded-3xl bg-[#14141e] border border-white/10 ring-1 ring-black/40 shadow-[0_25px_60px_rgba(0,0,0,.7)] p-6 sm:p-7 text-center animate-slide-up">
+      <div
+        className={`relative w-full max-w-sm rounded-3xl bg-[#14141e] border border-white/10 p-6 sm:p-7 text-center animate-slide-up ${
+          lib.resolvedTheme === "light"
+            ? "ring-1 ring-[#EAECF0] shadow-xl"
+            : "ring-1 ring-black/40 shadow-[0_25px_60px_rgba(0,0,0,.7)]"
+        }`}
+      >
         {/* Glowing Squircle Logo */}
         <div className="relative inline-block mb-3">
           <span className="absolute inset-0 rounded-[22px] bg-accent/40 blur-xl animate-pulse-glow" />
