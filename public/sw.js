@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v3";
 const STATIC_CACHE = `chill-static-${CACHE_VERSION}`;
 const PAGES_CACHE = `chill-pages-${CACHE_VERSION}`;
 const API_CACHE = `chill-api-${CACHE_VERSION}`;

@@ -24,14 +24,22 @@ export async function GET(req: NextRequest) {
     });
     return NextResponse.json({ success: true, ...result });
   } catch (err: any) {
-    console.error(`[AUDIO_RESOLVE] status=error message="${String(err?.message || err).slice(0, 140)}"`);
+    const msg = String(err?.message || err);
+    const isTimeout = err?.code === "AUDIO_PROVIDER_TIMEOUT" || /timed out|abort/i.test(msg);
+    const errorCode = isTimeout ? "AUDIO_PROVIDER_TIMEOUT" : "PROVIDER_NETWORK_ERROR";
+    const friendlyMessage = isTimeout
+      ? "Audio provider timeout"
+      : "Network/provider error";
+    console.error(`[AUDIO_RESOLVE] status=error code=${errorCode} message="${msg.slice(0, 140)}"`);
     return NextResponse.json(
       {
         success: false,
         matched: false,
-        message: err?.message || "Failed to resolve audio stream.",
+        errorCode,
+        reason: friendlyMessage,
+        message: friendlyMessage,
       },
-      { status: 502 }
+      { status: isTimeout ? 504 : 502 }
     );
   }
 }

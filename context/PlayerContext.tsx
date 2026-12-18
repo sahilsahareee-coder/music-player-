@@ -601,8 +601,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setBuffering(true);
 
     try {
-      const res = await api.song(song.id);
-      const fullSong: Song | null = Array.isArray(res) ? res[0] : res;
+      let fullSong: Song | null = null;
+      if (!song.id.startsWith("yt:")) {
+        const res = await api.song(song.id);
+        fullSong = Array.isArray(res) ? res[0] : res;
+      }
       const freshUrl =
         (fullSong &&
           (getAudioUrl(fullSong, qualityRef.current) ||
@@ -1259,6 +1262,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       window.removeEventListener("pageshow", handleVisible);
     };
   }, [persistPlaybackState, updateMediaSessionPosition]);
+
+  // Pause existing music player when YouTube playback starts (preserve queue & position)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onYouTubePlay = () => {
+      if (audioRef.current && !audioRef.current.paused) {
+        pause();
+      }
+    };
+    window.addEventListener("chill:youtube-play", onYouTubePlay);
+    return () => window.removeEventListener("chill:youtube-play", onYouTubePlay);
+  }, [pause]);
 
   // Handle Android hardware back button in Capacitor
   useEffect(() => {

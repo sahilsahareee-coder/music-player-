@@ -1,55 +1,76 @@
 import { fetchUpstream } from "@/lib/backend-jiosaavn";
 import { Song, getAudioUrl } from "@/lib/api";
 
-const NOISE_PARENS_RE =
-  /\((?:official|music|lyric|lyrical|lyrics|audio|video|hd|4k|8k|full|mv|visualizer|live|acoustic|remastered|explicit|hq|from\s|feat\.|ft\.)[^)]*\)/gi;
+const VIDEO_PACKAGING_PARENS_RE =
+  /\((?:official|official\s+(?:music\s+|lyric\s+|audio\s+)?(?:video|audio|visualizer)|lyric(?:al)?\s*(?:video)?|lyrics?|music\s+video|full\s+(?:song|video|audio)|video\s+song|audio\s+(?:only|song)|audio|video|hd|4k|8k|hq|mv|visualizer|explicit)\)/gi;
 
-const NOISE_WORDS_RE =
-  /\b(?:official\s+(?:music\s+|lyric\s+)?(?:video|audio)|lyric(?:al)?\s+video|full\s+(?:song|video|audio)|video\s+song|audio\s+(?:only|song)|4k|hd|mv|feat\.?|ft\.?)\b/gi;
+const VIDEO_PACKAGING_WORDS_RE =
+  /\b(?:official\s+(?:music\s+|lyric\s+|audio\s+)?(?:video|audio|visualizer)|lyric(?:al)?\s+video|full\s+(?:song|video|audio)|video\s+song|audio\s+(?:only|song)|4k|8k|hd|hq|mv)\b/gi;
 
-const VARIANT_KEYWORDS = [
-  "remix",
-  "dance mix",
-  "lofi",
-  "lo-fi",
-  "slowed",
-  "reverb",
-  "mashup",
-  "karaoke",
-  "instrumental",
-  "8d",
-  "unplugged",
-  "cover",
-  "acoustic",
-  "live",
+const VERSION_TAG_PATTERNS: Array<{ tag: string; re: RegExp }> = [
+  { tag: "remix", re: /\b(?:remix|freemix|re-?mix)\b/i },
+  { tag: "dance_mix", re: /\b(?:dance\s*mix|club\s*mix|dj\s*mix)\b/i },
+  { tag: "slowed", re: /\b(?:slowed|slow\s*down|reverb|slowed\s*\+\s*reverb)\b/i },
+  { tag: "lofi", re: /\b(?:lofi|lo-fi)\b/i },
+  { tag: "live", re: /\b(?:live(?:\s+at|\s+from|\s+in|\s+performance)?)\b/i },
+  { tag: "unplugged", re: /\b(?:unplugged)\b/i },
+  { tag: "acoustic", re: /\b(?:acoustic)\b/i },
+  { tag: "cover", re: /\b(?:cover|originally\s+performed|tribute)\b/i },
+  { tag: "karaoke", re: /\b(?:karaoke)\b/i },
+  { tag: "instrumental", re: /\b(?:instrumental)\b/i },
+  { tag: "mashup", re: /\b(?:mashup)\b/i },
+  { tag: "8d", re: /\b(?:8d(?:\s+audio)?)\b/i },
+  { tag: "sped_up", re: /\b(?:sped\s*up|nightcore)\b/i },
+  { tag: "coke_studio", re: /\b(?:coke\s*studio)\b/i },
 ];
 
-function cleanSegment(raw: string): string {
+export interface StreamVerification {
+  verified: boolean;
+  contentType: string;
+  codec: string;
+  container: string;
+  hasVideoTrack: boolean;
+}
+
+export type ResolveAudioErrorCode =
+  | "EXACT_AUDIO_UNAVAILABLE"
+  | "AUDIO_PROVIDER_TIMEOUT"
+  | "PROVIDER_NETWORK_ERROR";
+
+export interface ResolveAudioResult {
+  matched: boolean;
+  source?: "authorized-audio-catalog";
+  song?: Song;
+  verification?: StreamVerification;
+  errorCode?: ResolveAudioErrorCode;
+  reason?: string;
+}
+
+function cleanPackaging(raw: string): string {
   return raw
     .replace(/\[[^\]]*\]/g, " ")
-    .replace(NOISE_PARENS_RE, " ")
-    .replace(NOISE_WORDS_RE, " ")
+    .replace(VIDEO_PACKAGING_PARENS_RE, " ")
+    .replace(VIDEO_PACKAGING_WORDS_RE, " ")
     .replace(/^[\s\-–—|:]+|[\s\-–—|:]+$/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function cleanYouTubeTitle(rawTitle: string): string {
-  const withoutPipes = rawTitle.replace(/\|/g, " ");
-  return cleanSegment(withoutPipes);
-}
-
-function extractPipeSegments(rawTitle: string): string[] {
-  return rawTitle
-    .split("|")
-    .map((s) => cleanSegment(s))
-    .filter((s) => s.length >= 2 && !/^(?:season\s*\d+|episode\s*\d+|coke studio)$/i.test(s));
-}
-
-function stripParentheticals(str: string): string {
+function normalizeExactTitle(str: string): string {
   return str
-    .replace(/\([^)]*\)/g, " ")
+    .toLowerCase()
+    .replace(/\((?:from|feat\.?|ft\.?|with)[^)]*\)/gi, " ")
+    .replace(/\b(?:feat\.?|ft\.?)\s+.*$/gi, " ")
     .replace(/\[[^\]]*\]/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeText(str: string): string {
+  return str
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -62,78 +83,182 @@ function cleanChannelName(rawChannel: string): string {
     .trim();
 }
 
-function tokenize(str: string): Set<string> {
-  return new Set(
-    str
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}\s]/gu, " ")
-      .split(/\s+/)
-      .filter((w) => w.length >= 2)
-  );
+function extractVersionTags(text: string): Set<string> {
+  const tags = new Set<string>();
+  for (const { tag, re } of VERSION_TAG_PATTERNS) {
+    if (re.test(text)) {
+      tags.add(tag);
+    }
+  }
+  return tags;
 }
 
-function scoreCandidate(
+function setsEqual(a: Set<string>, b: Set<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const item of a) {
+    if (!b.has(item)) return false;
+  }
+  return true;
+}
+
+function extractPipeSegments(rawTitle: string): string[] {
+  return rawTitle
+    .split("|")
+    .map((s) => cleanPackaging(s))
+    .filter((s) => s.length >= 2);
+}
+
+function extractCandidateArtists(candidate: Song): string[] {
+  const list: string[] = [];
+  if (candidate.primaryArtists) {
+    for (const part of candidate.primaryArtists.split(/,|&|\band\b|\bfeat\.?\b|\bft\.?\b/i)) {
+      const n = normalizeText(part);
+      if (n.length >= 2) list.push(n);
+    }
+  }
+  if (Array.isArray(candidate.artists)) {
+    for (const a of candidate.artists) {
+      const n = normalizeText(a?.name || "");
+      if (n.length >= 2 && !list.includes(n)) list.push(n);
+    }
+  }
+  return list;
+}
+
+function isExactRecordingMatch(
   candidate: Song,
-  ytTitleClean: string,
+  rawYtTitle: string,
   ytChannel: string,
   ytDurationSec: number
-): number {
-  const candName = (candidate.name || "").toLowerCase();
-  const candStripped = stripParentheticals(candidate.name || "").toLowerCase();
-  const ytLower = ytTitleClean.toLowerCase();
-  const ytStripped = stripParentheticals(ytTitleClean).toLowerCase();
+): boolean {
+  const candName = candidate.name || "";
+  const candNorm = normalizeExactTitle(candName);
+  if (!candNorm) return false;
 
-  const ytTokens = tokenize(ytStripped || ytTitleClean);
-  const candTokens = tokenize(candStripped || candidate.name || "");
-  if (ytTokens.size === 0 || candTokens.size === 0) return 0;
-
-  let overlap = 0;
-  for (const t of candTokens) {
-    if (ytTokens.has(t)) overlap++;
+  // 1. Exact version / remix / cover / live / slowed status check
+  const ytTags = extractVersionTags(rawYtTitle);
+  const candTags = extractVersionTags(`${candName} ${candidate.album?.name || ""}`);
+  if (!setsEqual(ytTags, candTags)) {
+    return false;
   }
-  const titleScore = overlap / Math.max(candTokens.size, 1);
 
-  const exactBonus =
-    (candName && (ytLower.includes(candName) || candName.includes(ytLower))) ||
-    (candStripped && ytStripped && (ytStripped.includes(candStripped) || candStripped.includes(ytStripped)))
-      ? 0.25
-      : 0;
-
-  const candArtists = [
-    candidate.primaryArtists || "",
-    ...(Array.isArray(candidate.artists) ? candidate.artists.map((a) => a.name || "") : []),
-  ]
-    .join(" ")
-    .toLowerCase();
-  const artistTokens = tokenize(candArtists);
-  const cleanChan = cleanChannelName(ytChannel).toLowerCase();
-  let artistBonus = 0;
-  for (const at of artistTokens) {
-    if (ytLower.includes(at) || cleanChan.includes(at)) {
-      artistBonus = 0.2;
-      break;
+  // 2. Exact title identity check (no fuzzy token overlap substitution)
+  const ytCleaned = cleanPackaging(rawYtTitle.replace(/\|/g, " "));
+  const pipeSegs = extractPipeSegments(rawYtTitle);
+  const titleCandidates = new Set<string>();
+  titleCandidates.add(normalizeExactTitle(ytCleaned));
+  for (const seg of pipeSegs) {
+    titleCandidates.add(normalizeExactTitle(seg));
+    if (/\s[-–—]\s|:/.test(seg)) {
+      const parts = seg.split(/\s[-–—]\s|:/).map((p) => normalizeExactTitle(p));
+      for (const p of parts) {
+        if (p) titleCandidates.add(p);
+      }
+    }
+  }
+  if (/\s[-–—]\s|:/.test(ytCleaned)) {
+    const parts = ytCleaned.split(/\s[-–—]\s|:/).map((p) => normalizeExactTitle(p));
+    for (const p of parts) {
+      if (p) titleCandidates.add(p);
     }
   }
 
-  let durationScore = 0;
+  if (!titleCandidates.has(candNorm)) {
+    return false;
+  }
+
+  // 3. Exact artist identity check
+  const candArtists = extractCandidateArtists(candidate);
+  if (candArtists.length === 0) return false;
+
+  const ytSearchHaystack = `${normalizeText(rawYtTitle)} ${normalizeText(cleanChannelName(ytChannel))}`;
+  const artistMatched = candArtists.some((artist) => {
+    // Full artist name must appear as a whole phrase in title or channel
+    const paddedHaystack = ` ${ytSearchHaystack} `;
+    return paddedHaystack.includes(` ${artist} `);
+  });
+  if (!artistMatched) {
+    return false;
+  }
+
+  // 4. Exact duration check (tight tolerance ±8s to prevent substituting edits/videos/skits)
   const candDur = Number(candidate.duration || 0);
-  if (ytDurationSec > 0 && candDur > 0) {
-    const diff = Math.abs(ytDurationSec - candDur);
-    if (diff <= 10) durationScore = 0.2;
-    else if (diff <= 25) durationScore = 0.1;
-    else if (diff > 90) durationScore = -0.1;
+  if (ytDurationSec <= 0 || candDur <= 0) {
+    return false;
+  }
+  if (Math.abs(ytDurationSec - candDur) > 8) {
+    return false;
   }
 
-  // Penalize remixes/covers/lofi variants when the YouTube title does not ask for them
-  let variantPenalty = 0;
-  for (const kw of VARIANT_KEYWORDS) {
-    if (candName.includes(kw) && !ytLower.includes(kw)) {
-      variantPenalty = -0.25;
-      break;
+  return true;
+}
+
+export async function verifyAudioStream(url: string): Promise<StreamVerification | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Range: "bytes=0-4095",
+        "User-Agent": "Mozilla/5.0",
+      },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+
+    if (!res.ok && res.status !== 206) {
+      return null;
     }
-  }
 
-  return titleScore + exactBonus + artistBonus + durationScore + variantPenalty;
+    const contentType = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (!contentType.startsWith("audio/") && contentType !== "application/ogg") {
+      return null;
+    }
+
+    const buf = Buffer.from(await res.arrayBuffer());
+    const hasVideoAtom =
+      buf.includes("avc1") ||
+      buf.includes("hev1") ||
+      buf.includes("hvc1") ||
+      buf.includes("vp09") ||
+      buf.includes("av01") ||
+      buf.includes("vide");
+
+    if (hasVideoAtom) {
+      return null;
+    }
+
+    let container = "unknown";
+    let codec = "unknown";
+    if (contentType === "audio/mp4" || buf.slice(4, 8).toString("ascii") === "ftyp") {
+      container = "mp4";
+      codec = buf.includes("mp4a") ? "aac (mp4a)" : buf.includes("opus") ? "opus" : "aac";
+    } else if (contentType === "audio/mpeg") {
+      container = "mp3";
+      codec = "mp3";
+    } else if (contentType === "audio/aac") {
+      container = "aac";
+      codec = "aac";
+    } else if (contentType === "audio/webm") {
+      container = "webm";
+      codec = buf.includes("opus") ? "opus" : "vorbis";
+    } else if (contentType === "audio/ogg" || contentType === "application/ogg") {
+      container = "ogg";
+      codec = buf.includes("OpusHead") ? "opus" : "vorbis";
+    }
+
+    return {
+      verified: true,
+      contentType,
+      codec,
+      container,
+      hasVideoTrack: false,
+    };
+  } catch {
+    clearTimeout(timer);
+    return null;
+  }
 }
 
 async function queryMusicCatalog(q: string): Promise<Song[]> {
@@ -147,10 +272,13 @@ async function queryMusicCatalog(q: string): Promise<Song[]> {
 
   if (!upstreamRes.ok) {
     const errBody = await upstreamRes.json().catch(() => null);
+    const msg = errBody?.message || `Music catalog error (${upstreamRes.status})`;
     console.warn(
-      `[MUSIC_CATALOG] status=${upstreamRes.status} durationMs=${elapsed} q="${q}" error="${errBody?.message || "upstream_error"}"`
+      `[MUSIC_CATALOG] status=${upstreamRes.status} durationMs=${elapsed} q="${q}" error="${msg}"`
     );
-    throw new Error(errBody?.message || `Music catalog error (${upstreamRes.status})`);
+    const err = new Error(msg) as Error & { code?: ResolveAudioErrorCode };
+    err.code = upstreamRes.status === 504 ? "AUDIO_PROVIDER_TIMEOUT" : "PROVIDER_NETWORK_ERROR";
+    throw err;
   }
 
   const payload = await upstreamRes.json().catch(() => null);
@@ -164,13 +292,6 @@ async function queryMusicCatalog(q: string): Promise<Song[]> {
   return list;
 }
 
-export interface ResolveAudioResult {
-  matched: boolean;
-  source?: "music-catalog";
-  song?: Song;
-  reason?: string;
-}
-
 export async function resolveAuthorizedAudio(params: {
   title: string;
   channelName?: string;
@@ -178,9 +299,13 @@ export async function resolveAuthorizedAudio(params: {
 }): Promise<ResolveAudioResult> {
   const start = Date.now();
   const rawTitle = params.title || "";
-  const cleaned = cleanYouTubeTitle(rawTitle);
+  const cleaned = cleanPackaging(rawTitle.replace(/\|/g, " "));
   if (!cleaned) {
-    return { matched: false, reason: "Invalid song title." };
+    return {
+      matched: false,
+      errorCode: "EXACT_AUDIO_UNAVAILABLE",
+      reason: "Exact licensed audio source unavailable",
+    };
   }
 
   const queriesToTry: string[] = [];
@@ -191,77 +316,70 @@ export async function resolveAuthorizedAudio(params: {
     }
   };
 
-  const pipeSegments = extractPipeSegments(rawTitle);
-  if (pipeSegments.length > 0) {
-    pushQuery(pipeSegments[0]);
+  const pipeSegs = extractPipeSegments(rawTitle);
+  if (pipeSegs.length > 0) {
+    pushQuery(pipeSegs[0]);
   }
   pushQuery(cleaned);
-  const stripped = stripParentheticals(cleaned);
-  pushQuery(stripped);
 
-  for (const seg of pipeSegments.slice(1, 3)) {
-    pushQuery(seg);
-  }
-
-  const firstSeg = pipeSegments[0] || cleaned;
-  if (/\s[-–—]\s/.test(firstSeg)) {
-    const parts = firstSeg
-      .split(/\s[-–—]\s/)
-      .map((p) => stripParentheticals(p.trim()))
-      .filter(Boolean);
+  const firstSeg = pipeSegs[0] || cleaned;
+  if (/\s[-–—]\s|:/.test(firstSeg)) {
+    const parts = firstSeg.split(/\s[-–—]\s|:/).map((p) => p.trim()).filter(Boolean);
     if (parts.length >= 2) {
-      pushQuery(parts[1]);
-      pushQuery(parts[0]);
       pushQuery(`${parts[1]} ${parts[0]}`);
+      pushQuery(parts[1]);
     }
   }
 
   const cleanChan = cleanChannelName(params.channelName || "");
   if (cleanChan && !firstSeg.toLowerCase().includes(cleanChan.toLowerCase())) {
-    pushQuery(`${stripParentheticals(firstSeg)} ${cleanChan}`);
+    pushQuery(`${firstSeg} ${cleanChan}`);
   }
 
-  let bestSong: Song | null = null;
-  let bestScore = 0;
-
-  for (const q of queriesToTry.slice(0, 6)) {
+  for (const q of queriesToTry.slice(0, 4)) {
     const results = await queryMusicCatalog(q);
     for (const candidate of results) {
       if (!candidate?.id) continue;
       const audioUrl = getAudioUrl(candidate, "320kbps");
       if (!audioUrl) continue;
 
-      const score = scoreCandidate(
-        candidate,
-        cleaned,
-        params.channelName || "",
-        params.durationSeconds || 0
-      );
-      if (score > bestScore) {
-        bestScore = score;
-        bestSong = candidate;
+      if (
+        isExactRecordingMatch(
+          candidate,
+          rawTitle,
+          params.channelName || "",
+          params.durationSeconds || 0
+        )
+      ) {
+        const verification = await verifyAudioStream(audioUrl);
+        if (!verification) {
+          console.warn(
+            `[AUDIO_VERIFY] failed url="${audioUrl.slice(0, 60)}" songId=${candidate.id}`
+          );
+          continue;
+        }
+
+        const elapsed = Date.now() - start;
+        console.info(
+          `[AUDIO_RESOLVE] exactMatch=true durationMs=${elapsed} songId=${candidate.id} title="${candidate.name}" contentType=${verification.contentType} codec="${verification.codec}"`
+        );
+        return {
+          matched: true,
+          source: "authorized-audio-catalog",
+          song: candidate,
+          verification,
+        };
       }
     }
-    if (bestSong && bestScore >= 0.85) break;
   }
 
   const elapsed = Date.now() - start;
-  if (bestSong && bestScore >= 0.5) {
-    console.info(
-      `[AUDIO_RESOLVE] matched=true source=music-catalog durationMs=${elapsed} score=${bestScore.toFixed(2)} songId=${bestSong.id} title="${bestSong.name}"`
-    );
-    return {
-      matched: true,
-      source: "music-catalog",
-      song: bestSong,
-    };
-  }
-
   console.info(
-    `[AUDIO_RESOLVE] matched=false durationMs=${elapsed} bestScore=${bestScore.toFixed(2)} title="${cleaned}"`
+    `[AUDIO_RESOLVE] exactMatch=false durationMs=${elapsed} title="${cleaned}" reason="Exact licensed audio source unavailable"`
   );
   return {
     matched: false,
-    reason: "Audio-only stream is unavailable for this track.",
+    errorCode: "EXACT_AUDIO_UNAVAILABLE",
+    reason: "Exact licensed audio source unavailable",
   };
 }
