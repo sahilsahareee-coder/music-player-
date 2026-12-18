@@ -1260,18 +1260,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [persistPlaybackState, updateMediaSessionPosition]);
 
-  // Pause existing music player when YouTube playback starts (preserve queue & position)
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const onYouTubePlay = () => {
-      if (audioRef.current && !audioRef.current.paused) {
-        pause();
-      }
-    };
-    window.addEventListener("chill:youtube-play", onYouTubePlay);
-    return () => window.removeEventListener("chill:youtube-play", onYouTubePlay);
-  }, [pause]);
-
   // Handle Android hardware back button in Capacitor
   useEffect(() => {
     if (typeof window === "undefined") return;

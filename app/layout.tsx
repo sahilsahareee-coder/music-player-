@@ -15,7 +15,6 @@ import PlayerBar from "@/components/PlayerBar";
 import MobileNav from "@/components/MobileNav";
 import OnboardingModal from "@/components/OnboardingModal";
 import PwaManager from "@/components/PwaManager";
-import YouTubePlayerHost from "@/components/YouTubePlayerHost";
 import DeveloperCredit from "@/components/DeveloperCredit";
 
 export const metadata: Metadata = {
@@ -89,7 +88,6 @@ export default function RootLayout({
                       <MobileNav />
                       <OnboardingModal />
                       <PwaManager />
-                      <YouTubePlayerHost />
                     </PwaProvider>
                     </YouTubeProvider>
                   </DialogProvider>

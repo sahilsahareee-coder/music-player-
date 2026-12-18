@@ -38,7 +38,7 @@ export default function YouTubePage() {
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
-  const [resolvedSources, setResolvedSources] = useState<Record<string, "audio" | "youtube">>({});
+  const [resolvedSources, setResolvedSources] = useState<Record<string, "audio" | "unsupported">>({});
   const [error, setError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
 
@@ -304,20 +304,17 @@ export default function YouTubePage() {
     }
   };
 
-  const handlePlayAudioFirst = useCallback(
-    async (video: YouTubeVideoItem) => {
-      if (resolvingId === video.id) return;
-
+  const resolveTrackAudio = useCallback(
+    async (video: YouTubeVideoItem): Promise<Song | null> => {
       if (resolveCacheRef.current.has(video.id)) {
         const cached = resolveCacheRef.current.get(video.id)!;
         if (cached.matched && cached.song) {
           setResolvedSources((prev) => ({ ...prev, [video.id]: "audio" }));
-          player.playSong(cached.song);
-          return;
+          return cached.song;
         }
-        setResolvedSources((prev) => ({ ...prev, [video.id]: "youtube" }));
-        yt.playVideo(video, "full");
-        return;
+        setResolvedSources((prev) => ({ ...prev, [video.id]: "unsupported" }));
+        toast.showToast("Audio-only stream is unavailable for this track.");
+        return null;
       }
 
       setResolvingId(video.id);
@@ -338,26 +335,56 @@ export default function YouTubePage() {
         if (res.ok && data?.success && data?.matched && data?.song) {
           resolveCacheRef.current.set(video.id, { matched: true, song: data.song });
           setResolvedSources((prev) => ({ ...prev, [video.id]: "audio" }));
-          player.playSong(data.song);
-          toast.showToast(`Playing audio: ${data.song.name}`);
-        } else if (res.ok && data?.success) {
-          resolveCacheRef.current.set(video.id, { matched: false });
-          setResolvedSources((prev) => ({ ...prev, [video.id]: "youtube" }));
-          yt.playVideo(video, "full");
-          toast.showToast("No direct audio match — playing via official YouTube player");
-        } else {
-          setResolvedSources((prev) => ({ ...prev, [video.id]: "youtube" }));
-          yt.playVideo(video, "full");
-          toast.showToast("Audio catalog unavailable — playing via official YouTube player");
+          return data.song as Song;
         }
+
+        if (res.ok && data?.success) {
+          resolveCacheRef.current.set(video.id, { matched: false });
+          setResolvedSources((prev) => ({ ...prev, [video.id]: "unsupported" }));
+          toast.showToast(
+            data?.reason || "Audio-only stream is unavailable for this track."
+          );
+          return null;
+        }
+
+        setResolvedSources((prev) => ({ ...prev, [video.id]: "unsupported" }));
+        toast.showToast("Audio catalog unavailable — cannot play audio-only stream right now.");
+        return null;
       } catch {
-        yt.playVideo(video, "full");
+        setResolvedSources((prev) => ({ ...prev, [video.id]: "unsupported" }));
+        toast.showToast("Audio-only stream is unavailable for this track.");
+        return null;
       } finally {
         clearTimeout(timer);
         setResolvingId(null);
       }
     },
-    [resolvingId, player, yt, toast]
+    [toast]
+  );
+
+  const handlePlayAudioFirst = useCallback(
+    async (video: YouTubeVideoItem) => {
+      if (resolvingId === video.id) return;
+      const song = await resolveTrackAudio(video);
+      if (song) {
+        yt.addRecently(video);
+        player.playSong(song);
+        toast.showToast(`Playing audio: ${song.name}`);
+      }
+    },
+    [resolvingId, resolveTrackAudio, player, toast]
+  );
+
+  const handleQueueAudio = useCallback(
+    async (video: YouTubeVideoItem) => {
+      if (resolvingId === video.id) return;
+      const song = await resolveTrackAudio(video);
+      if (song) {
+        player.addToQueue(song);
+        toast.showToast(`Added to queue: ${song.name}`);
+      }
+    },
+    [resolvingId, resolveTrackAudio, player, toast]
   );
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -366,16 +393,17 @@ export default function YouTubePage() {
   };
 
   const renderVideoCard = (video: YouTubeVideoItem) => {
-    const isYtActive = yt.currentVideo?.id === video.id;
     const isResolving = resolvingId === video.id;
     const fav = yt.isFavorite(video.id);
     const resolvedType = resolvedSources[video.id];
+    const cachedSong = resolveCacheRef.current.get(video.id)?.song;
+    const isAudioActive = Boolean(cachedSong && player.current?.id === cachedSong.id);
 
     return (
       <div
         key={video.id}
         className={`group flex flex-col bg-white/[.03] hover:bg-white/[.07] border rounded-2xl overflow-hidden transition ${
-          isYtActive ? "border-accent/60 bg-white/[.08]" : "border-white/[.07]"
+          isAudioActive ? "border-accent/60 bg-white/[.08]" : "border-white/[.07]"
         }`}
       >
         <button
@@ -407,12 +435,12 @@ export default function YouTubePage() {
           )}
           {!isResolving && resolvedType === "audio" && (
             <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-emerald-500/90 text-[10px] font-bold text-white">
-              MP3 Audio
+              {isAudioActive && player.playing ? "Playing Audio" : "Audio Ready"}
             </span>
           )}
-          {!isResolving && (isYtActive || resolvedType === "youtube") && (
-            <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full accent-bg text-[10px] font-bold text-white">
-              {isYtActive && yt.playing ? "Playing (YT)" : "YouTube"}
+          {!isResolving && resolvedType === "unsupported" && (
+            <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-amber-500/90 text-[10px] font-bold text-black">
+              Audio Unavailable
             </span>
           )}
         </button>
@@ -455,19 +483,24 @@ export default function YouTubePage() {
             <button
               type="button"
               onClick={() => handlePlayAudioFirst(video)}
-              disabled={isResolving}
+              disabled={isResolving || resolvedType === "unsupported"}
               className="flex-1 py-1.5 px-3 rounded-lg accent-bg text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:opacity-95 transition disabled:opacity-50"
             >
               <Icon name="play" size={12} fill="currentColor" />
-              {isResolving ? "Loading..." : "Play Audio"}
+              {isResolving
+                ? "Loading..."
+                : resolvedType === "unsupported"
+                ? "Audio Unavailable"
+                : "Play Audio"}
             </button>
             <button
               type="button"
-              onClick={() => yt.playVideo(video, "full")}
-              className="py-1.5 px-2.5 rounded-lg bg-white/[.07] hover:bg-white/[.14] text-white/80 text-xs font-semibold transition"
-              title="Open in official YouTube video player"
+              onClick={() => handleQueueAudio(video)}
+              disabled={isResolving || resolvedType === "unsupported"}
+              className="py-1.5 px-2.5 rounded-lg bg-white/[.07] hover:bg-white/[.14] text-white/80 text-xs font-semibold transition disabled:opacity-50"
+              title="Add audio track to queue"
             >
-              Video
+              + Queue
             </button>
           </div>
         </div>
@@ -490,21 +523,10 @@ export default function YouTubePage() {
               YouTube Music &amp; Discovery
             </h1>
             <p className="text-xs sm:text-sm text-white/55">
-              Search songs on YouTube — plays authorized MP3/AAC audio when available, or official YouTube player
+              Search songs on YouTube — plays authorized audio-only streams in the music player
             </p>
           </div>
         </div>
-
-        {yt.currentVideo && (
-          <button
-            type="button"
-            onClick={() => yt.setPlayerMode("full")}
-            className="self-start sm:self-auto px-4 py-2 rounded-xl accent-bg text-white text-xs font-bold flex items-center gap-2 shadow-md"
-          >
-            <Icon name="play" size={14} fill="currentColor" />
-            Now Playing (YT)
-          </button>
-        )}
       </div>
 
       {/* Search Bar with Live Autocomplete Dropdown */}
@@ -745,7 +767,7 @@ export default function YouTubePage() {
               <p className="text-sm text-white/60">
                 {hasSearched
                   ? "No YouTube videos matched your search. Try another query."
-                  : "Search for any song, artist, or album on YouTube to play it in MP3-style audio mode."}
+                  : "Search for any song, artist, or album on YouTube to play it in audio-only mode."}
               </p>
             </div>
           )}
