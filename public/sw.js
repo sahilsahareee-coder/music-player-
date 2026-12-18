@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const STATIC_CACHE = `chill-static-${CACHE_VERSION}`;
 const PAGES_CACHE = `chill-pages-${CACHE_VERSION}`;
 const API_CACHE = `chill-api-${CACHE_VERSION}`;
@@ -6,13 +6,19 @@ const API_CACHE = `chill-api-${CACHE_VERSION}`;
 const APP_SHELL_URLS = [
   "/",
   "/search",
+  "/youtube",
   "/downloads",
   "/favorites",
   "/playlists",
   "/albums",
   "/artists",
   "/settings",
+  "/manifest.webmanifest",
   "/manifest.json",
+  "/icon-192x192.png",
+  "/icon-512x512.png",
+  "/icon-maskable-192x192.png",
+  "/icon-maskable-512x512.png",
   "/icon.png",
   "/apple-icon.png",
   "/logo.png",
@@ -71,7 +77,8 @@ function isStaticAsset(url) {
     (url.pathname.startsWith("/_next/static/") ||
       url.pathname.startsWith("/icons/") ||
       /\.(png|jpg|jpeg|webp|svg|ico|woff2?|css|js)$/i.test(url.pathname) ||
-      url.pathname === "/manifest.json")
+      url.pathname === "/manifest.json" ||
+      url.pathname === "/manifest.webmanifest")
   );
 }
 

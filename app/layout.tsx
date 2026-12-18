@@ -8,25 +8,31 @@ import { PlayerProvider } from "@/context/PlayerContext";
 import { RoomProvider } from "@/context/RoomContext";
 import { DialogProvider } from "@/context/DialogContext";
 import { PwaProvider } from "@/context/PwaContext";
+import { YouTubeProvider } from "@/context/YouTubeContext";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
 import PlayerBar from "@/components/PlayerBar";
 import MobileNav from "@/components/MobileNav";
 import OnboardingModal from "@/components/OnboardingModal";
 import PwaManager from "@/components/PwaManager";
+import YouTubePlayerHost from "@/components/YouTubePlayerHost";
+import DeveloperCredit from "@/components/DeveloperCredit";
 
 export const metadata: Metadata = {
   title: `${SITE_CONFIG.name} — ${SITE_CONFIG.tagline}`,
   description: "Stream millions of songs free.",
-  manifest: "/manifest.json",
+  manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
     title: SITE_CONFIG.name,
   },
   icons: {
-    icon: "/icon.png",
-    apple: "/apple-icon.png",
+    icon: [
+      { url: "/icon-192x192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512x512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
   },
 };
 
@@ -66,6 +72,7 @@ export default function RootLayout({
               <PlayerProvider>
                 <RoomProvider>
                   <DialogProvider>
+                    <YouTubeProvider>
                     <PwaProvider>
                       <div className="flex-1 flex overflow-hidden min-w-0">
                         <Sidebar />
@@ -73,6 +80,7 @@ export default function RootLayout({
                           <Header />
                           <main className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-8 pb-36 md:pb-28">
                             {children}
+                            <DeveloperCredit variant="footer" />
                           </main>
                         </div>
                       </div>
@@ -81,7 +89,9 @@ export default function RootLayout({
                       <MobileNav />
                       <OnboardingModal />
                       <PwaManager />
+                      <YouTubePlayerHost />
                     </PwaProvider>
+                    </YouTubeProvider>
                   </DialogProvider>
                 </RoomProvider>
               </PlayerProvider>

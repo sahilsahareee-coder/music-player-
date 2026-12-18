@@ -25,8 +25,50 @@ export const EQ_PRESETS: Record<string, number[]> = {
 };
 
 let globalAudio: HTMLAudioElement | null = null;
-const globalState = { queue: [] as Song[], index: -1 };
+const globalState = {
+  queue: [] as Song[],
+  index: -1,
+  loadedSongKey: "",
+  activeStreamUrl: "",
+};
 const SESSION_STATE_KEY = "chill:playback_state";
+const PERSISTENT_STATE_KEY = "chill:playback_state_v2";
+
+function getOrCreateGlobalAudio(): HTMLAudioElement {
+  if (globalAudio) {
+    if (typeof document !== "undefined" && document.body && !globalAudio.isConnected) {
+      document.body.appendChild(globalAudio);
+    }
+    return globalAudio;
+  }
+  const existing = document.getElementById("chill-global-audio") as HTMLAudioElement | null;
+  if (existing) {
+    globalAudio = existing;
+    return existing;
+  }
+  const el = document.createElement("audio");
+  el.id = "chill-global-audio";
+  el.preload = "auto";
+  el.setAttribute("playsinline", "");
+  el.setAttribute("webkit-playsinline", "");
+  el.setAttribute("aria-hidden", "true");
+  el.style.display = "none";
+  if (document.body) {
+    document.body.appendChild(el);
+  } else {
+    document.addEventListener(
+      "DOMContentLoaded",
+      () => {
+        if (document.body && !el.isConnected) {
+          document.body.appendChild(el);
+        }
+      },
+      { once: true }
+    );
+  }
+  globalAudio = el;
+  return el;
+}
 
 export type RepeatMode = "off" | "all" | "one";
 
@@ -79,11 +121,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const activeBlobUrlRef = useRef<string | null>(null);
 
   if (!audioRef.current && typeof window !== "undefined") {
-    if (!globalAudio) {
-      globalAudio = new Audio();
-      globalAudio.preload = "auto";
-    }
-    audioRef.current = globalAudio;
+    audioRef.current = getOrCreateGlobalAudio();
   }
 
   const [queue, setQueue] = useState<Song[]>(globalState.queue);
@@ -103,24 +141,109 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const current = index >= 0 && index < queue.length ? queue[index] : null;
   const quality = lib?.settings?.quality || "320kbps";
 
+  const persistPlaybackState = useCallback(
+    (forceProgress?: number) => {
+      if (typeof window === "undefined") return;
+      const curQ = queueRef.current;
+      const curIdx = indexRef.current;
+      if (!curQ.length) return;
+      const audio = audioRef.current;
+      const payload = JSON.stringify({
+        savedQueue: curQ,
+        savedIndex: curIdx,
+        savedProgress:
+          typeof forceProgress === "number"
+            ? forceProgress
+            : audio && Number.isFinite(audio.currentTime)
+            ? audio.currentTime
+            : 0,
+        savedVolume: volumeRef.current,
+        savedRepeat: repeatRef.current,
+        savedShuffle: shuffleRef.current,
+        wasPlaying: !!audio && !audio.paused && !userPausedRef.current,
+        updatedAt: Date.now(),
+      });
+      try {
+        sessionStorage.setItem(SESSION_STATE_KEY, payload);
+      } catch {}
+      try {
+        localStorage.setItem(PERSISTENT_STATE_KEY, payload);
+      } catch {}
+    },
+    []
+  );
+
+  // Ensure global audio element stays attached to document.body at root level
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const audio = getOrCreateGlobalAudio();
+    audioRef.current = audio;
+    if (document.body && !audio.isConnected) {
+      document.body.appendChild(audio);
+    }
+  }, []);
+
   // Restore saved playback state on initial mount
   useEffect(() => {
     if (typeof window === "undefined") return;
+    const audio = audioRef.current;
+    // If globalAudio already has an active track (e.g., provider remount), sync from live audio without interrupting
+    if (audio && audio.src && globalState.queue.length > 0 && globalState.index >= 0) {
+      setQueue(globalState.queue);
+      setIndex(globalState.index);
+      setPlaying(!audio.paused);
+      if (Number.isFinite(audio.currentTime)) setProgress(audio.currentTime);
+      if (Number.isFinite(audio.duration)) setDuration(audio.duration || 0);
+      return;
+    }
+
     try {
-      const saved = sessionStorage.getItem(SESSION_STATE_KEY);
+      const saved =
+        sessionStorage.getItem(SESSION_STATE_KEY) ||
+        localStorage.getItem(PERSISTENT_STATE_KEY);
       if (saved) {
-        const { savedQueue, savedIndex, savedProgress } = JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        const {
+          savedQueue,
+          savedIndex,
+          savedProgress,
+          savedVolume,
+          savedRepeat,
+          savedShuffle,
+        } = parsed || {};
+        if (typeof savedVolume === "number" && savedVolume >= 0 && savedVolume <= 1) {
+          setVolumeState(savedVolume);
+          volumeRef.current = savedVolume;
+          if (audio) audio.volume = savedVolume;
+        }
+        if (savedRepeat === "off" || savedRepeat === "all" || savedRepeat === "one") {
+          setRepeat(savedRepeat);
+          repeatRef.current = savedRepeat;
+        }
+        if (typeof savedShuffle === "boolean") {
+          setShuffle(savedShuffle);
+          shuffleRef.current = savedShuffle;
+        }
         if (Array.isArray(savedQueue) && savedQueue.length > 0) {
+          const idx =
+            typeof savedIndex === "number" &&
+            savedIndex >= 0 &&
+            savedIndex < savedQueue.length
+              ? savedIndex
+              : 0;
           setQueue(savedQueue);
           globalState.queue = savedQueue;
-          const idx = typeof savedIndex === "number" ? savedIndex : 0;
+          queueRef.current = savedQueue;
           setIndex(idx);
           globalState.index = idx;
+          indexRef.current = idx;
           if (typeof savedProgress === "number" && savedProgress > 0) {
             setProgress(savedProgress);
             pendingSeekRef.current = savedProgress;
           }
+          // Never auto-play on cold restore
           autoPlayNextRef.current = false;
+          userPausedRef.current = true;
         }
       }
     } catch {}
@@ -128,27 +251,25 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const lastSavedAtRef = useRef<number>(0);
 
-  // Save playback state periodically (throttled) to maintain position across navigation
+  // Immediately persist structural state changes (queue, index, volume, repeat, shuffle)
   useEffect(() => {
     globalState.queue = queue;
     globalState.index = index;
+    if (queue.length > 0) {
+      persistPlaybackState(progress);
+      lastSavedAtRef.current = Date.now();
+    }
+  }, [queue, index, volume, repeat, shuffle, persistPlaybackState]);
 
+  // Throttled progress persistence during playback
+  useEffect(() => {
     if (queue.length > 0 && typeof window !== "undefined") {
       const now = Date.now();
-      if (now - lastSavedAtRef.current < 4000) return;
+      if (now - lastSavedAtRef.current < 2000) return;
       lastSavedAtRef.current = now;
-      try {
-        sessionStorage.setItem(
-          SESSION_STATE_KEY,
-          JSON.stringify({
-            savedQueue: queue,
-            savedIndex: index,
-            savedProgress: progress,
-          })
-        );
-      } catch {}
+      persistPlaybackState(progress);
     }
-  }, [queue, index, progress]);
+  }, [progress, queue.length, persistPlaybackState]);
 
   // Web Audio Equalizer nodes (only attached when user enables non-flat EQ)
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -227,6 +348,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   queueRef.current = queue;
   const indexRef = useRef<number>(index);
   indexRef.current = index;
+  const volumeRef = useRef<number>(volume);
+  volumeRef.current = volume;
+  const playingRef = useRef<boolean>(playing);
+  playingRef.current = playing;
   const repeatRef = useRef<RepeatMode>(repeat);
   repeatRef.current = repeat;
   const shuffleRef = useRef<boolean>(shuffle);
@@ -239,6 +364,24 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       clearTimeout(stallTimerRef.current);
       stallTimerRef.current = null;
     }
+  }, []);
+
+  const lastPosSyncRef = useRef<number>(0);
+  const updateMediaSessionPosition = useCallback((force = false) => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+    if (typeof navigator.mediaSession.setPositionState !== "function") return;
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+    const now = Date.now();
+    if (!force && now - lastPosSyncRef.current < 1000) return;
+    lastPosSyncRef.current = now;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: audio.duration,
+        playbackRate: audio.playbackRate || 1,
+        position: Math.min(Math.max(0, audio.currentTime || 0), audio.duration),
+      });
+    } catch {}
   }, []);
 
   const notifyBroadcast = useCallback(() => {
@@ -267,7 +410,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!audio || !current) return;
 
     const songKey = `${current.id}:${quality}:${playNonce}`;
-    if (loadedSongKeyRef.current === songKey && activeStreamUrlRef.current) {
+    if (
+      (loadedSongKeyRef.current === songKey && activeStreamUrlRef.current) ||
+      (globalState.loadedSongKey === songKey &&
+        globalState.activeStreamUrl &&
+        audio.src === globalState.activeStreamUrl)
+    ) {
+      loadedSongKeyRef.current = songKey;
+      activeStreamUrlRef.current = globalState.activeStreamUrl;
       return;
     }
 
@@ -275,7 +425,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     endedHandledGenRef.current = -1;
     let isMounted = true;
     retryCountRef.current = 0;
-    userPausedRef.current = false;
+    if (autoPlayNextRef.current) {
+      userPausedRef.current = false;
+    }
     if (pendingSeekRef.current === null) {
       setProgress(0);
     }
@@ -332,16 +484,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       loadedSongKeyRef.current = songKey;
-      const shouldResetSrc = activeStreamUrlRef.current !== resolvedSrc;
+      globalState.loadedSongKey = songKey;
+      const shouldResetSrc =
+        activeStreamUrlRef.current !== resolvedSrc &&
+        globalState.activeStreamUrl !== resolvedSrc;
       if (shouldResetSrc) {
         activeStreamUrlRef.current = resolvedSrc;
+        globalState.activeStreamUrl = resolvedSrc;
         if (!isBlob && audioCtxRef.current) {
           audio.crossOrigin = "anonymous";
         } else if (!audioCtxRef.current) {
           audio.removeAttribute("crossorigin");
         }
         audio.src = resolvedSrc;
-        audio.load();
         setBuffering(true);
         if (autoPlayNextRef.current) {
           audio
@@ -388,19 +543,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       autoPlayNextRef.current = true;
 
-      // MediaSession
+      // MediaSession metadata for Android lock-screen & notification controls
       if ("mediaSession" in navigator) {
+        const art500 = getImage(current, "500x500");
+        const art150 = getImage(current, "150x150");
+        const art50 = getImage(current, "50x50");
+        const artwork: MediaImage[] = [];
+        if (art50) artwork.push({ src: art50, sizes: "96x96", type: "image/jpeg" });
+        if (art150) artwork.push({ src: art150, sizes: "192x192", type: "image/jpeg" });
+        if (art500) artwork.push({ src: art500, sizes: "512x512", type: "image/jpeg" });
+        if (artwork.length === 0) {
+          artwork.push({ src: "/icon-512x512.png", sizes: "512x512", type: "image/png" });
+        }
         navigator.mediaSession.metadata = new window.MediaMetadata({
           title: current.name,
-          artist: current.primaryArtists || "",
-          album: current.album?.name || "",
-          artwork: [
-            {
-              src: getImage(current, "500x500"),
-              sizes: "500x500",
-              type: "image/jpeg",
-            },
-          ],
+          artist: current.primaryArtists || "Unknown Artist",
+          album: current.album?.name || "Chill Music",
+          artwork,
         });
       }
     };
@@ -464,15 +623,26 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const audio = audioRef.current;
     if (!audio) return;
 
-    const onTimeUpdate = () => setProgress(audio.currentTime);
+    const onTimeUpdate = () => {
+      setProgress(audio.currentTime);
+      updateMediaSessionPosition(false);
+    };
+    const onDurationChange = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDuration(audio.duration);
+        updateMediaSessionPosition(false);
+      }
+    };
     const onLoadedMetadata = () => {
       setDuration(audio.duration || 0);
       if (pendingSeekRef.current !== null) {
         try {
           audio.currentTime = pendingSeekRef.current;
+          setProgress(pendingSeekRef.current);
         } catch (e) {}
         pendingSeekRef.current = null;
       }
+      updateMediaSessionPosition(true);
     };
     const onCanPlay = () => {
       clearStallTimer();
@@ -511,7 +681,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const onPlay = () => {
       userPausedRef.current = false;
       setPlaying(true);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("chill:audio-play"));
+      }
       notifyBroadcast();
+      updateMediaSessionPosition(true);
       if (audioCtxRef.current?.state === "suspended") {
         audioCtxRef.current.resume().catch(() => {});
       }
@@ -521,6 +695,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setPlaying(false);
       setBuffering(false);
       notifyBroadcast();
+      updateMediaSessionPosition(true);
+      persistPlaybackState(audio.currentTime);
     };
     const onError = () => {
       clearStallTimer();
@@ -538,6 +714,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     audio.addEventListener("timeupdate", onTimeUpdate);
     audio.addEventListener("loadedmetadata", onLoadedMetadata);
+    audio.addEventListener("durationchange", onDurationChange);
     audio.addEventListener("canplay", onCanPlay);
     audio.addEventListener("playing", onPlaying);
     audio.addEventListener("waiting", onWaiting);
@@ -551,6 +728,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       clearStallTimer();
       audio.removeEventListener("timeupdate", onTimeUpdate);
       audio.removeEventListener("loadedmetadata", onLoadedMetadata);
+      audio.removeEventListener("durationchange", onDurationChange);
       audio.removeEventListener("canplay", onCanPlay);
       audio.removeEventListener("playing", onPlaying);
       audio.removeEventListener("waiting", onWaiting);
@@ -560,7 +738,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       audio.removeEventListener("pause", onPause);
       audio.removeEventListener("error", onError);
     };
-  }, [notifyBroadcast, clearStallTimer, attemptStreamRecovery]);
+  }, [notifyBroadcast, clearStallTimer, attemptStreamRecovery, updateMediaSessionPosition, persistPlaybackState]);
 
   // Volume
   useEffect(() => {
@@ -606,6 +784,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const playSong = useCallback((song: Song) => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("chill:audio-play"));
+    }
     initAudioNodes();
     setQueue([song]);
     setIndex(0);
@@ -615,6 +796,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const playList = useCallback((songs: Song[], startIndex = 0) => {
     if (!songs.length) return;
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("chill:audio-play"));
+    }
     initAudioNodes();
     setQueue(songs);
     setIndex(Math.max(0, Math.min(startIndex, songs.length - 1)));
@@ -623,12 +807,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [initAudioNodes]);
 
   const play = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("chill:audio-play"));
+    }
     userPausedRef.current = false;
+    autoPlayNextRef.current = true;
     initAudioNodes();
     if (audioCtxRef.current?.state === "suspended") {
       audioCtxRef.current.resume().catch(() => {});
     }
-    audioRef.current?.play().catch((err) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (!audio.src && currentRef.current) {
+      setPlayNonce((n) => n + 1);
+      return;
+    }
+    audio.play().catch((err) => {
       console.warn("Play interrupted or blocked:", err?.message);
     });
   }, [initAudioNodes]);
@@ -658,11 +852,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
     if (index > 0) {
+      autoPlayNextRef.current = true;
       setIndex((i) => i - 1);
     } else if (repeat === "all" && queue.length > 0) {
+      autoPlayNextRef.current = true;
       setIndex(queue.length - 1);
     } else if (audio) {
       audio.currentTime = 0;
+      updateMediaSessionPosition(true);
     }
   }, [index, repeat, queue.length]);
 
@@ -671,12 +868,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         audioRef.current.currentTime = seconds;
         setProgress(seconds);
+        updateMediaSessionPosition(true);
       } catch (e) {
         pendingSeekRef.current = seconds;
       }
     }
     notifyBroadcast();
-  }, [notifyBroadcast]);
+  }, [notifyBroadcast, updateMediaSessionPosition]);
 
   const setVolume = useCallback((vol: number) => {
     const v = Math.max(0, Math.min(1, vol));
@@ -886,21 +1084,150 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [current]);
 
+  // Keep MediaSession metadata synchronized whenever current song changes
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+    if (!current) {
+      try {
+        navigator.mediaSession.metadata = null;
+      } catch {}
+      return;
+    }
+    try {
+      const art500 = getImage(current, "500x500");
+      const art150 = getImage(current, "150x150");
+      const art50 = getImage(current, "50x50");
+      const artwork: MediaImage[] = [];
+      if (art50) artwork.push({ src: art50, sizes: "96x96", type: "image/jpeg" });
+      if (art150) artwork.push({ src: art150, sizes: "192x192", type: "image/jpeg" });
+      if (art500) artwork.push({ src: art500, sizes: "512x512", type: "image/jpeg" });
+      if (artwork.length === 0) {
+        artwork.push({ src: "/icon-512x512.png", sizes: "512x512", type: "image/png" });
+      }
+      navigator.mediaSession.metadata = new window.MediaMetadata({
+        title: current.name,
+        artist: current.primaryArtists || "Unknown Artist",
+        album: current.album?.name || "Chill Music",
+        artwork,
+      });
+    } catch {}
+  }, [current?.id, current?.name, current?.primaryArtists, current?.album?.name]);
+
   // MediaSession action handlers and playbackState
   useEffect(() => {
-    if (!("mediaSession" in navigator)) return;
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
     try {
-      navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+      navigator.mediaSession.playbackState = current
+        ? playing
+          ? "playing"
+          : "paused"
+        : "none";
     } catch {}
 
-    navigator.mediaSession.setActionHandler("play", play);
-    navigator.mediaSession.setActionHandler("pause", pause);
-    navigator.mediaSession.setActionHandler("previoustrack", prev);
-    navigator.mediaSession.setActionHandler("nexttrack", next);
-    navigator.mediaSession.setActionHandler("seekto", (details) => {
+    const safeSetAction = (
+      action: MediaSessionAction,
+      handler: MediaSessionActionHandler | null
+    ) => {
+      try {
+        navigator.mediaSession.setActionHandler(action, handler);
+      } catch {}
+    };
+
+    safeSetAction("play", play);
+    safeSetAction("pause", pause);
+    safeSetAction("previoustrack", prev);
+    safeSetAction("nexttrack", next);
+    safeSetAction("seekto", (details) => {
       if (details.seekTime !== undefined) seek(details.seekTime);
     });
-  }, [playing, play, pause, prev, next, seek]);
+    safeSetAction("seekbackward", (details) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      const offset = details.seekOffset || 10;
+      seek(Math.max(0, (audio.currentTime || 0) - offset));
+    });
+    safeSetAction("seekforward", (details) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      const offset = details.seekOffset || 10;
+      const maxDur = Number.isFinite(audio.duration) ? audio.duration : (audio.currentTime || 0) + offset;
+      seek(Math.min(maxDur, (audio.currentTime || 0) + offset));
+    });
+    safeSetAction("stop", () => {
+      pause();
+      seek(0);
+    });
+  }, [current, playing, play, pause, prev, next, seek]);
+
+  // Handle visibility changes, app minimize/switch, screen lock, and return to app
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+
+    const handleHidden = () => {
+      const audio = audioRef.current;
+      persistPlaybackState(audio?.currentTime);
+      if (audio && !audio.paused && audioCtxRef.current?.state === "suspended") {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+    };
+
+    const handleVisible = () => {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      // Sync React UI state with live audio element after backgrounding
+      if (Number.isFinite(audio.currentTime)) {
+        setProgress(audio.currentTime);
+      }
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDuration(audio.duration);
+      }
+
+      if (!audio.paused) {
+        setPlaying(true);
+        if (audioCtxRef.current?.state === "suspended") {
+          audioCtxRef.current.resume().catch(() => {});
+        }
+      } else {
+        setPlaying(false);
+        // Never restart playback after an intentional pause
+        if (!userPausedRef.current && playingRef.current && currentRef.current) {
+          audio.play().catch(() => {});
+        }
+      }
+
+      updateMediaSessionPosition(true);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        handleHidden();
+      } else if (document.visibilityState === "visible") {
+        handleVisible();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", handleHidden);
+    window.addEventListener("pageshow", handleVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", handleHidden);
+      window.removeEventListener("pageshow", handleVisible);
+    };
+  }, [persistPlaybackState, updateMediaSessionPosition]);
+
+  // Pause existing music player when YouTube playback starts (preserve queue & position)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onYouTubePlay = () => {
+      if (audioRef.current && !audioRef.current.paused) {
+        pause();
+      }
+    };
+    window.addEventListener("chill:youtube-play", onYouTubePlay);
+    return () => window.removeEventListener("chill:youtube-play", onYouTubePlay);
+  }, [pause]);
 
   // Handle Android hardware back button in Capacitor
   useEffect(() => {
@@ -911,6 +1238,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         cap.Plugins.App.addListener("backButton", ({ canGoBack }: any) => {
           if (canGoBack || window.history.length > 1) {
             window.history.back();
+          } else if (audioRef.current && !audioRef.current.paused) {
+            // Keep app alive in background if music is actively playing
+            cap.Plugins.App.minimizeApp?.().catch?.(() => {});
           } else {
             cap.Plugins.App.exitApp();
           }

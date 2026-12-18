@@ -11,6 +11,7 @@ export const MobileNav: React.FC = () => {
   const links = [
     { href: "/", label: "Home", icon: "home" },
     { href: "/search", label: "Search", icon: "search" },
+    { href: "/youtube", label: "YouTube", icon: "youtube" },
     { href: "/downloads", label: "Offline", icon: "download" },
     { href: "/favorites", label: "Liked", icon: "heart" },
     { href: "/playlists", label: "Playlists", icon: "playlist" },

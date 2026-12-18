@@ -29,6 +29,7 @@ export const Sidebar: React.FC = () => {
   const navLinks = [
     { href: "/", label: "Home", icon: "home" },
     { href: "/search", label: "Search", icon: "search" },
+    { href: "/youtube", label: "YouTube", icon: "youtube" },
   ];
 
   const libraryLinks = [

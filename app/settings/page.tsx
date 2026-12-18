@@ -7,6 +7,7 @@ import { useDialog } from "@/context/DialogContext";
 import { usePwa } from "@/context/PwaContext";
 import { SITE_CONFIG } from "@/lib/config";
 import Icon from "@/lib/icons";
+import DeveloperCredit from "@/components/DeveloperCredit";
 
 const QUALITY_OPTIONS = [
   { label: "Data Saver", sub: "96 kbps", v: "96kbps" as const },
@@ -348,6 +349,9 @@ export default function SettingsPage() {
           {SITE_CONFIG.name} · © {new Date().getFullYear()}
         </div>
       </div>
+
+      {/* About Developer */}
+      <DeveloperCredit variant="card" />
     </div>
   );
 }

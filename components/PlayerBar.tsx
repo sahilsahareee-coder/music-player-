@@ -24,6 +24,48 @@ export const PlayerBar: React.FC = () => {
   const [queueOpen, setQueueOpen] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
 
+  // Close expanded player or modals on Android Back button without interrupting playback
+  const hasOverlay =
+    expanded || lyricsOpen || eqOpen || timerOpen || queueOpen || playlistModalOpen;
+  const pushedOverlayHistoryRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (hasOverlay && !pushedOverlayHistoryRef.current) {
+      pushedOverlayHistoryRef.current = true;
+      window.history.pushState({ chillPlayerOverlay: true }, "");
+    } else if (!hasOverlay && pushedOverlayHistoryRef.current) {
+      pushedOverlayHistoryRef.current = false;
+      if (window.history.state?.chillPlayerOverlay) {
+        window.history.back();
+      }
+    }
+  }, [hasOverlay]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPopState = () => {
+      if (
+        expanded ||
+        lyricsOpen ||
+        eqOpen ||
+        timerOpen ||
+        queueOpen ||
+        playlistModalOpen
+      ) {
+        pushedOverlayHistoryRef.current = false;
+        setPlaylistModalOpen(false);
+        setQueueOpen(false);
+        setTimerOpen(false);
+        setEqOpen(false);
+        setLyricsOpen(false);
+        setExpanded(false);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [expanded, lyricsOpen, eqOpen, timerOpen, queueOpen, playlistModalOpen]);
+
   // Sleep Timer logic
   const [timerRemaining, setTimerRemaining] = useState<number | null>(null);
   const timerEndRef = useRef<number | null>(null);
