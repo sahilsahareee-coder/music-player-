@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
 import { usePlayer } from "@/context/PlayerContext";
 import { useLibrary } from "@/context/LibraryContext";
 import { useDownload } from "@/context/DownloadContext";
@@ -24,16 +25,42 @@ export const PlayerBar: React.FC = () => {
   const [queueOpen, setQueueOpen] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
 
+  const pathname = usePathname();
+
   // Close expanded player or modals on Android Back button without interrupting playback
   const hasOverlay =
     expanded || lyricsOpen || eqOpen || timerOpen || queueOpen || playlistModalOpen;
+  const hasOverlayRef = useRef(hasOverlay);
+  hasOverlayRef.current = hasOverlay;
   const pushedOverlayHistoryRef = useRef(false);
+  const lastPathnameRef = useRef(pathname);
+
+  // If the route changes while an overlay is open, close overlays without popping history
+  useEffect(() => {
+    if (lastPathnameRef.current !== pathname) {
+      lastPathnameRef.current = pathname;
+      if (hasOverlayRef.current) {
+        pushedOverlayHistoryRef.current = false;
+        setPlaylistModalOpen(false);
+        setQueueOpen(false);
+        setTimerOpen(false);
+        setEqOpen(false);
+        setLyricsOpen(false);
+        setExpanded(false);
+      }
+    }
+  }, [pathname]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (hasOverlay && !pushedOverlayHistoryRef.current) {
       pushedOverlayHistoryRef.current = true;
-      window.history.pushState({ chillPlayerOverlay: true }, "");
+      // Preserve Next.js App Router internal history.state (__NA, tree, etc.)
+      const nextState =
+        window.history.state && typeof window.history.state === "object"
+          ? { ...window.history.state, chillPlayerOverlay: true }
+          : { chillPlayerOverlay: true };
+      window.history.pushState(nextState, "");
     } else if (!hasOverlay && pushedOverlayHistoryRef.current) {
       pushedOverlayHistoryRef.current = false;
       if (window.history.state?.chillPlayerOverlay) {
@@ -45,14 +72,7 @@ export const PlayerBar: React.FC = () => {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onPopState = () => {
-      if (
-        expanded ||
-        lyricsOpen ||
-        eqOpen ||
-        timerOpen ||
-        queueOpen ||
-        playlistModalOpen
-      ) {
+      if (hasOverlayRef.current) {
         pushedOverlayHistoryRef.current = false;
         setPlaylistModalOpen(false);
         setQueueOpen(false);
@@ -64,7 +84,7 @@ export const PlayerBar: React.FC = () => {
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [expanded, lyricsOpen, eqOpen, timerOpen, queueOpen, playlistModalOpen]);
+  }, []);
 
   // Sleep Timer logic
   const [timerRemaining, setTimerRemaining] = useState<number | null>(null);

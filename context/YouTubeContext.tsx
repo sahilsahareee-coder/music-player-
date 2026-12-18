@@ -11,6 +11,7 @@ import React, {
 import { YouTubeVideoItem } from "@/lib/youtube/types";
 
 const YT_STORAGE_KEY = "chill:youtube:v1";
+const YT_SESSION_KEY = "chill:youtube:session_v1";
 
 interface YouTubePersistedState {
   recently: YouTubeVideoItem[];
@@ -189,6 +190,86 @@ export const YouTubeProvider: React.FC<{ children: React.ReactNode }> = ({ child
     window.addEventListener("chill:audio-play", onAudioPlay);
     return () => window.removeEventListener("chill:audio-play", onAudioPlay);
   }, []);
+
+  // Persist active YouTube session state & resync on visibility/pageshow
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    const persistYtSession = () => {
+      if (!currentVideo) {
+        try {
+          sessionStorage.removeItem(YT_SESSION_KEY);
+        } catch {}
+        return;
+      }
+      try {
+        const t = ytPlayerRef.current?.getCurrentTime?.();
+        sessionStorage.setItem(
+          YT_SESSION_KEY,
+          JSON.stringify({
+            video: currentVideo,
+            currentTime: typeof t === "number" && Number.isFinite(t) ? t : currentTime,
+            playerMode,
+          })
+        );
+      } catch {}
+    };
+
+    const syncFromPlayer = () => {
+      const p = ytPlayerRef.current;
+      const YT = (window as any).YT;
+      if (!p) return;
+      try {
+        const t = p.getCurrentTime?.();
+        const d = p.getDuration?.();
+        if (typeof t === "number" && Number.isFinite(t)) setCurrentTime(t);
+        if (typeof d === "number" && Number.isFinite(d) && d > 0) setDuration(d);
+        const state = p.getPlayerState?.();
+        if (YT?.PlayerState) {
+          if (state === YT.PlayerState.PLAYING) {
+            setPlaying(true);
+            setBuffering(false);
+          } else if (state === YT.PlayerState.PAUSED || state === YT.PlayerState.ENDED) {
+            setPlaying(false);
+            setBuffering(false);
+          }
+        }
+      } catch {}
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        persistYtSession();
+      } else if (document.visibilityState === "visible") {
+        syncFromPlayer();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", persistYtSession);
+    window.addEventListener("pageshow", syncFromPlayer);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", persistYtSession);
+      window.removeEventListener("pageshow", syncFromPlayer);
+    };
+  }, [currentVideo, currentTime, playerMode]);
+
+  // Update MediaSession when YouTube is actively playing
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+    if (!currentVideo || !playing) return;
+    try {
+      navigator.mediaSession.metadata = new window.MediaMetadata({
+        title: currentVideo.title,
+        artist: currentVideo.channelName || "YouTube",
+        album: "YouTube",
+        artwork: currentVideo.thumbnail
+          ? [{ src: currentVideo.thumbnail, sizes: "512x512", type: "image/jpeg" }]
+          : [{ src: "/icon-512x512.png", sizes: "512x512", type: "image/png" }],
+      });
+      navigator.mediaSession.playbackState = "playing";
+    } catch {}
+  }, [currentVideo, playing]);
 
   // Poll current time & duration while playing
   useEffect(() => {

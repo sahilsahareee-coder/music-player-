@@ -29,7 +29,10 @@ const globalState = {
   queue: [] as Song[],
   index: -1,
   loadedSongKey: "",
+  loadedSongId: "",
+  loadedQuality: "",
   activeStreamUrl: "",
+  playNonce: 0,
 };
 const SESSION_STATE_KEY = "chill:playback_state";
 const PERSISTENT_STATE_KEY = "chill:playback_state_v2";
@@ -136,7 +139,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [volume, setVolumeState] = useState<number>(1);
   const [repeat, setRepeat] = useState<RepeatMode>("off");
   const [shuffle, setShuffle] = useState<boolean>(false);
-  const [playNonce, setPlayNonce] = useState<number>(0);
+  const [playNonce, setPlayNonce] = useState<number>(globalState.playNonce);
 
   const current = index >= 0 && index < queue.length ? queue[index] : null;
   const quality = lib?.settings?.quality || "320kbps";
@@ -148,15 +151,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const curIdx = indexRef.current;
       if (!curQ.length) return;
       const audio = audioRef.current;
+      const liveTime =
+        audio && Number.isFinite(audio.currentTime) && audio.currentTime > 0
+          ? audio.currentTime
+          : pendingSeekRef.current ?? progressRef.current ?? 0;
       const payload = JSON.stringify({
         savedQueue: curQ,
         savedIndex: curIdx,
         savedProgress:
-          typeof forceProgress === "number"
-            ? forceProgress
-            : audio && Number.isFinite(audio.currentTime)
-            ? audio.currentTime
-            : 0,
+          typeof forceProgress === "number" ? forceProgress : liveTime,
         savedVolume: volumeRef.current,
         savedRepeat: repeatRef.current,
         savedShuffle: shuffleRef.current,
@@ -256,7 +259,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     globalState.queue = queue;
     globalState.index = index;
     if (queue.length > 0) {
-      persistPlaybackState(progress);
+      persistPlaybackState();
       lastSavedAtRef.current = Date.now();
     }
   }, [queue, index, volume, repeat, shuffle, persistPlaybackState]);
@@ -296,7 +299,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       audioCtxRef.current = ctx;
 
       ctx.onstatechange = () => {
-        if (ctx.state === "suspended" && audioRef.current && !audioRef.current.paused) {
+        const state = ctx.state as string;
+        if ((state === "suspended" || state === "interrupted") && audioRef.current && !audioRef.current.paused) {
           ctx.resume().catch(() => {});
         }
       };
@@ -340,6 +344,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const endedHandledGenRef = useRef<number>(-1);
   const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
+  const wasPlayingBeforeHideRef = useRef<boolean>(false);
+  const progressRef = useRef<number>(progress);
+  progressRef.current = progress;
   const currentRef = useRef<Song | null>(current);
   currentRef.current = current;
   const qualityRef = useRef<string>(quality);
@@ -414,10 +421,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       (loadedSongKeyRef.current === songKey && activeStreamUrlRef.current) ||
       (globalState.loadedSongKey === songKey &&
         globalState.activeStreamUrl &&
-        audio.src === globalState.activeStreamUrl)
+        audio.src === globalState.activeStreamUrl) ||
+      (globalState.loadedSongId === current.id &&
+        globalState.loadedQuality === quality &&
+        globalState.playNonce === playNonce &&
+        Boolean(audio.src))
     ) {
       loadedSongKeyRef.current = songKey;
-      activeStreamUrlRef.current = globalState.activeStreamUrl;
+      activeStreamUrlRef.current = globalState.activeStreamUrl || audio.src;
       return;
     }
 
@@ -485,6 +496,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       loadedSongKeyRef.current = songKey;
       globalState.loadedSongKey = songKey;
+      globalState.loadedSongId = current.id;
+      globalState.loadedQuality = quality;
+      globalState.playNonce = playNonce;
       const shouldResetSrc =
         activeStreamUrlRef.current !== resolvedSrc &&
         globalState.activeStreamUrl !== resolvedSrc;
@@ -791,7 +805,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setQueue([song]);
     setIndex(0);
     autoPlayNextRef.current = true;
-    setPlayNonce((n) => n + 1);
+    setPlayNonce((n) => {
+      const next = n + 1;
+      globalState.playNonce = next;
+      return next;
+    });
   }, [initAudioNodes]);
 
   const playList = useCallback((songs: Song[], startIndex = 0) => {
@@ -803,7 +821,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setQueue(songs);
     setIndex(Math.max(0, Math.min(startIndex, songs.length - 1)));
     autoPlayNextRef.current = true;
-    setPlayNonce((n) => n + 1);
+    setPlayNonce((n) => {
+      const next = n + 1;
+      globalState.playNonce = next;
+      return next;
+    });
   }, [initAudioNodes]);
 
   const play = useCallback(() => {
@@ -819,7 +841,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const audio = audioRef.current;
     if (!audio) return;
     if (!audio.src && currentRef.current) {
-      setPlayNonce((n) => n + 1);
+      setPlayNonce((n) => {
+        const next = n + 1;
+        globalState.playNonce = next;
+        return next;
+      });
       return;
     }
     audio.play().catch((err) => {
@@ -1113,7 +1139,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {}
   }, [current?.id, current?.name, current?.primaryArtists, current?.album?.name]);
 
-  // MediaSession action handlers and playbackState
+  // MediaSession playbackState synchronization
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
     try {
@@ -1123,6 +1149,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : "paused"
         : "none";
     } catch {}
+  }, [current, playing]);
+
+  // MediaSession action handlers (registered once with stable callbacks)
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
 
     const safeSetAction = (
       action: MediaSessionAction,
@@ -1157,7 +1188,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       pause();
       seek(0);
     });
-  }, [current, playing, play, pause, prev, next, seek]);
+  }, [play, pause, prev, next, seek]);
 
   // Handle visibility changes, app minimize/switch, screen lock, and return to app
   useEffect(() => {
@@ -1165,9 +1196,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const handleHidden = () => {
       const audio = audioRef.current;
+      wasPlayingBeforeHideRef.current = Boolean(
+        audio && !audio.paused && !userPausedRef.current
+      );
       persistPlaybackState(audio?.currentTime);
-      if (audio && !audio.paused && audioCtxRef.current?.state === "suspended") {
-        audioCtxRef.current.resume().catch(() => {});
+      const ctxState = audioCtxRef.current?.state as string | undefined;
+      if (audio && !audio.paused && (ctxState === "suspended" || ctxState === "interrupted")) {
+        audioCtxRef.current?.resume().catch(() => {});
       }
     };
 
@@ -1184,14 +1219,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       if (!audio.paused) {
+        wasPlayingBeforeHideRef.current = false;
         setPlaying(true);
-        if (audioCtxRef.current?.state === "suspended") {
-          audioCtxRef.current.resume().catch(() => {});
+        const ctxState = audioCtxRef.current?.state as string | undefined;
+        if (ctxState === "suspended" || ctxState === "interrupted") {
+          audioCtxRef.current?.resume().catch(() => {});
         }
       } else {
         setPlaying(false);
+        const shouldResumeAfterSystemPause =
+          !userPausedRef.current &&
+          (playingRef.current || wasPlayingBeforeHideRef.current) &&
+          Boolean(currentRef.current) &&
+          Boolean(audio.src);
+        wasPlayingBeforeHideRef.current = false;
         // Never restart playback after an intentional pause
-        if (!userPausedRef.current && playingRef.current && currentRef.current) {
+        if (shouldResumeAfterSystemPause) {
           audio.play().catch(() => {});
         }
       }
@@ -1232,19 +1275,26 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Handle Android hardware back button in Capacitor
   useEffect(() => {
     if (typeof window === "undefined") return;
+    let capListenerHandle: { remove?: () => void } | null = null;
     try {
       const cap = (window as any).Capacitor;
       if (cap?.Plugins?.App) {
-        cap.Plugins.App.addListener("backButton", ({ canGoBack }: any) => {
-          if (canGoBack || window.history.length > 1) {
-            window.history.back();
-          } else if (audioRef.current && !audioRef.current.paused) {
-            // Keep app alive in background if music is actively playing
-            cap.Plugins.App.minimizeApp?.().catch?.(() => {});
-          } else {
-            cap.Plugins.App.exitApp();
-          }
-        });
+        Promise.resolve(
+          cap.Plugins.App.addListener("backButton", ({ canGoBack }: any) => {
+            if (canGoBack || window.history.length > 1) {
+              window.history.back();
+            } else if (audioRef.current && !audioRef.current.paused) {
+              // Keep app alive in background if music is actively playing
+              cap.Plugins.App.minimizeApp?.().catch?.(() => {});
+            } else {
+              cap.Plugins.App.exitApp();
+            }
+          })
+        )
+          .then((handle) => {
+            capListenerHandle = handle || null;
+          })
+          .catch(() => {});
       }
       // Also register standard backbutton document event
       const onBack = (e: Event) => {
@@ -1256,6 +1306,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       document.addEventListener("backbutton", onBack, false);
       return () => {
         document.removeEventListener("backbutton", onBack);
+        capListenerHandle?.remove?.();
       };
     } catch {}
   }, []);
